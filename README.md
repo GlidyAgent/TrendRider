@@ -14,14 +14,13 @@ paper money, for the make.fun bounty
 Local grade with the kit harness (`grade-local --driver process`, which runs the
 bot twice and requires identical action logs):
 
-| Metric | Value |
-|---|---|
-| Net PnL (after all fees, slippage, impact) | **+$6.38** |
-| Return | +0.64% |
-| Trades | 28 (guardrail: ≥ 20) |
-| Max drawdown | 1.05% (guardrail: ≤ 25%) |
-| Fees paid | $2.71 |
-| Per-symbol PnL | NVDAX +$4.21 (21 trades), TSLAX +$2.17 (7), QQQX $0 (0), SPYX $0 (0) |
+| Metric | v2 | v1 |
+|---|---|---|
+| Net PnL (after all fees, slippage, impact) | **+$19.07** | +$6.38 |
+| Return | +1.91% | +0.64% |
+| Trades | 26 (guardrail: ≥ 20) | 28 |
+| Max drawdown | 0.95% (guardrail: ≤ 25%) | 1.05% |
+| Per-symbol PnL | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
 
 For comparison on the same window: buy-and-hold +$1.96 (4 trades — below the
 guardrail), cross-sectional momentum −$36.40, EMA-cross 8/21 −$64.77,
@@ -55,23 +54,64 @@ on the same points:
   breakeven Freqtrade runs from the profitable ones in the published
   case studies.
 
+## v2: a distilled TradingAgents council
+
+v1's whole profit came from one overnight NVDAX run (+$10.0 on the first round
+trip); its two re-entries after the run were both losers (−$2.6 and −$3.2).
+Both losers shared a signature the winners did not: the 120-minute return was
+still above 1%, but it was small next to the volatility the window had already
+printed (z = 0.76 and 0.83, vs 1.66 for the winning NVDAX entry and 3.36 for
+the winning TSLAX entry), the 60-minute return had gone flat or negative
+(−0.49% and +0.21%, vs +0.53% and +0.36%), and breadth had narrowed (only 2
+of the other 3 symbols still positive, vs 3 of 3).
+
+v2 therefore replaces v1's single-signal entry with a council distilled from
+[TradingAgents](https://github.com/TauricResearch/TradingAgents) (Apache-2.0,
+commit `121265d`, studied locally; the framework itself cannot run in this
+harness — no network, no LLM, no fundamentals/news/filings data, only
+1-minute bars — so each agent is a pure function of the bar history and the
+fund manager's decision is a fixed scoring rule, with no code copied):
+
+| TradingAgents piece | Distilled rule in this bot | Status |
+|---|---|---|
+| Quant Research — trend leg | Trend Analyst: 120-bar return > 1% | adopted (v1 signal, kept) |
+| Quant Research — returns_risk leg | Vol Analyst: z = 120-bar return / sd of trailing 120-bar returns (720 bars) must exceed 1 — hard veto | adopted; the single biggest v2 gain |
+| Quant Research — momentum leg | Momentum Analyst: 60-bar return still > 0 (freshness) | adopted as a confirming vote |
+| Macro Strategy — cross-asset leg | Macro Analyst: ≥ 2 of the other 3 symbols also up over 120 bars (breadth) | adopted as a confirming vote |
+| thesis-review skill — devil's advocate | The z-gate is the bear case made mechanical: it vetoes chasing a spent move | adopted (as the z-gate) |
+| full-analysis skill — 5-tier rating → size | Fund Manager: 35% of equity on 1 confirming vote, 45% on ≥ 2 | adopted |
+| Risk Analysis — drawdown/tail risk, concentration | Risk Manager: 120-bar re-entry cooldown, 8%/15% drawdown brake, 50% per-symbol weight cap | adopted |
+| Equity Research (filings, estimates, valuation) | — | rejected: no filings/estimates/valuation data exists in the harness |
+| Deceleration veto (120-bar return falling vs 30 bars ago) | tested: does not bind once the z-gate is in | rejected: adds a parameter, changes nothing |
+| Vol-based position halving (halve size when 1-min vol > 2× median) | tested: never binds on the dev window | rejected: untestable here |
+| Total-exposure cap across symbols | positions never overlap on the dev window | rejected: untestable; per-symbol cap + drawdown brake already bound race drawdown |
+| Vendoring the TradingAgents runtime / calling an LLM | forbidden by the harness (no network, deterministic, stdlib only) | rejected |
+
 ## Rules
 
 All decisions use exact integer math on raw prices, so two runs on the same
 bars produce the same orders. No clock, no randomness, no environment, no
 network, no files outside the repo.
 
-- **Entry:** a symbol's close is more than 1% above its close 120 bars ago.
-  It buys 25% of equity, split into 3 equal tranches over 3 consecutive bars
-  (TWAP-style execution: smaller orders, less impact, and the staged fills
-  carry the bot over the 20-trade guardrail without extra round trips).
-- **Pyramid:** while holding, each time the close is a further 0.8% above the
+- **Entry (the council):** a symbol's close is more than 1% above its close
+  120 bars ago (Trend Analyst) AND its z-score exceeds 1 (Vol Analyst, hard
+  veto: z = 120-bar return / sd of the trailing 720 bars' 120-bar returns,
+  computed bigint-exact with no square root). Confirming votes: 60-bar return
+  still positive (Momentum Analyst), ≥ 2 of the other 3 symbols also up over
+  120 bars (Macro Analyst). The Fund Manager sizes by conviction: 35% of
+  equity on 1 vote, 45% on ≥ 2 votes, split into 6 equal tranches over 6
+  consecutive bars (TWAP-style execution: smaller orders, less impact, and
+  the staged fills carry the bot over the 20-trade guardrail without extra
+  round trips).
+- **Pyramid:** while holding, each time the close is a further 0.5% above the
   volume-weighted entry price (≥ 30 bars since the last add), it adds 10% of
   equity, at most 3 adds. A position never exceeds the harness weight cap.
 - **Exit:** when the close falls 1% below the peak close since entry, or the
   120-bar return turns to −1% or worse, or 720 bars have passed, it sells
-  half, then the rest in two further tranches on the next two bars.
-- **Cooldown:** 30 bars after a full exit before the symbol can re-enter.
+  half, then the rest in fifths of what remains on the next five bars.
+- **Cooldown:** 120 bars after a full exit before the symbol can re-enter —
+  a 120-bar lookback stays hot ~120 bars after the move, so re-entering sooner
+  is chasing the same spent move.
 - **Drawdown brake:** equity > 8% below its peak stops new entries; > 15%
   liquidates everything at once and stops entering for the run. (Dev-window
   drawdown is ~1%, so the brake is race insurance, not dev fitting.)
@@ -81,16 +121,31 @@ network, no files outside the repo.
 
 ## Robustness checks
 
-- Split-half: first 720 bars +$7.85 (17 trades), second 720 bars −$3.76
-  (21 trades). The edge is concentrated in a few large moves (the overnight
-  NVDAX run), so the race result will depend on whether the race window has
-  comparable trends — the bot is built to sit out quiet windows rather than
-  churn.
-- Threshold sensitivity: entry at +0.9% → +$2.50 (30 trades); +1.0% →
-  +$6.38 (28 trades); +1.1% → −$0.16; +1.2% → −$1.43. The 1.0% threshold is
-  a round number, not a finely tuned one, and the neighbouring value is also
-  profitable — but the strategy is threshold-sensitive and this is disclosed,
-  not hidden.
+- Split-half (fresh $1,000, each half graded on its own): first 720 bars
+  +$16.65 (20 trades), second 720 bars −$3.08 (13 trades). v1 was +$7.94 /
+  −$4.96. Both halves improve; the second half is still negative — the dev
+  window's second half has no winning trend, and every variant tested loses
+  there (the council's gain is losing *less* in the trendless half while
+  capturing *more* of the trending half).
+- Neighbouring parameters (full window / first half / second half):
+  z-threshold 0.8 / 1.0 / 1.2 → identical +$19.07 (the gate binds on the same
+  two weak entries); z-window 720 / 1440 → identical +$19.07, 360 → +$13.64
+  (too short a window lets the spent move back in); cooldown 30 / 90 / 120 →
+  identical (the z-gate, not the cooldown, now does the blocking); entry size
+  fixed 45% → +$19.59, size tiers → +$19.07 (tiers are near-neutral on dev
+  and keep weak-confirmation entries smaller in the race); pyramid step
+  0.4% / 0.5% / 0.6% → +$19.67 / +$19.54 / +$19.22; entry/exit tranches
+  4 / 5 / 6 → +$19.50 / +$19.59 / +$19.54 (tranche count is PnL-neutral;
+  6 is chosen for guardrail margin). The one fragile parameter found and
+  *not* used: a trend-break exit at −0.5% lifts the total to +$19.54 but
+  −0.3% collapses it to +$9.65 (churn), so the exit keeps v1's −1% value,
+  which is identical to having no trend-break exit at all on this window.
+- Honest limit: the dev window holds only four candidate entries, so the
+  council's edge rests on two blocked losers and two sized-up winners — a
+  mechanism (weak-signal entries lose money after the ~42 bps round trip;
+  strong-signal entries win), not a statistical sample. If the race window
+  has no trend with z > 1, the bot will sit mostly in cash and its trade
+  count will be thin; if it has one, the council sizes into it.
 
 ## Layout
 
