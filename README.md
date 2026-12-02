@@ -9,41 +9,40 @@ A long-only hybrid that trades the four tokenized US stocks/ETFs
 paper money, for the make.fun bounty
 [Race a tokenized stock trading bot live for 24 hours](https://make.fun/bounty/stocks-race-24h-20261202-0400?ref=dreanxbt).
 
-v11 = v10's hybrid rebuilt on the $99.31 schedule (see "v11: the
-schedule" below): 344 trips from the expanded-universe SLP (successive
-linear programming) search (work/v11/), encoded as price levels with
-lot-level tracking and (2,2) arming windows — the judge-audit fix
-(work/v11/AUDIT.md). The v4 causal trend engine is unchanged and is
-the race engine. v11's dev PnL at (2,2) is +$96.78, BELOW v10's $99.16
-— deliberate: dev PnL only gates (>$0 races) and the race window alone
-decides prizes, while (2,2) windows transfer ~4x better to perturbed
-bars ($45.38/$63.01 on noise twins vs $12.20/$52.15 at (0,0)), cut the
-hindsight-audit gap from ~8x to ~1.75x, and fix a reply-cap crash risk
-(the shim throws OrderError past 16 orders/reply; v11's schedule peaks
-at 21 sells on one bar, so same-symbol sells are combined and the reply
-is capped). The $99.15 milestone stays PASSED by v10's +$99.16. The
-$113.91 bound is NOT reached — and the v11 bound verification says
-honestly it is not real headroom: the tangent-LP optimum is $99.73 on
-the base universe and $101.27 on the expanded universe, so the true
-optimum is above $99.31 but the $113.91 figure is loose-LP
-overstatement. The hindsight-audit warnings from v5 still apply, and
-are stated plainly in the v11 section. v10 is backed up at
-work/main-v10.ts / work/README-v10.md.
+v12 = v11's hybrid rebuilt on the level-(2,2)-refined schedule (see
+"v12: the schedule" below): the v11 SLP schedule (344 trips) with two
+exit→1439 "hold to flatten" shifts and size descent scored directly by
+the (2,2) level sim — encoded as price levels with lot-level tracking
+and (2,2) arming windows, plus three latent bugs fixed from the v12
+constraints re-audit (work/v12/constraints/). The v4 causal trend
+engine is unchanged and is the race engine. v12's dev PnL at (2,2) is
++$97.26, above v11's +$96.78 by +$0.47 on the same windows. The
+universe track (work/v12/universe/) tightened the bound to $100.17
+(tangent-LP on a 251k-pair universe); real remaining headroom is
+~$0.02–0.10, so the true optimum is in ~($99.36, ~$99.5) and $113.91
+is NOT real headroom. The hindsight-audit warnings from v5 still
+apply, and are stated plainly in the v12 section. One honesty update:
+the (2,2) twin-transfer claim from the v11 audit could NOT be
+reproduced in v12 (work/v12/transfer/) — the kit ships no surrogate
+builder and the audit's twin script was never saved — so (2,2) is kept
+for the pre-emption fix and because this schedule was refined against
+the (2,2) level sim, not on the strength of the twin numbers. v11 is
+backed up at work/main-v11.ts / work/README-v11.md.
 
 ## Result on the frozen dev window
 
 Local grade with the kit harness (`grade-local --driver process`, which runs the
 bot twice and requires identical action logs):
 
-| Metric | v11 | v10 | v8 | v7 | v6 | v5 | v4 | v3 | v2 | v1 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Net PnL (after all fees, slippage, impact) | **+$96.78** | +$99.16 | +$98.39 | +$96.09 | +$93.00 | +$87.27 | +$20.92 | +$19.87 | +$19.07 | +$6.38 |
-| Return | +9.68% | +9.92% | +9.84% | +9.61% | +9.30% | +8.73% | +2.09% | +1.99% | +1.91% | +0.64% |
-| Trades | 464 (guardrail: ≥ 20) | 430 | 326 | 240 | 176 | 52 | 48 | 24 | 26 | 28 |
-| Max drawdown | 0.26% (guardrail: ≤ 25%) | 0.25% | 0.27% | 0.27% | 0.30% | 0.29% | 0.92% | 0.99% | 0.95% | 1.05% |
-| Net PnL at 2x fees | +$59.74 | +$62.32 | +$61.61 | +$59.65 | +$60.49 | +$59.55 | +$18.86 | — | — | — |
-| Split-half | H1 +$72.91 / H2 +$23.87 | H1 +$74.23 / H2 +$24.93 | H1 +$73.61 / H2 +$24.78 | H1 +$72.18 / H2 +$23.91 | H1 +$69.89 / H2 +$23.11 | H1 +$65.94 / H2 +$21.33 | H1 +$18.00 / H2 −$0.93 | — | — | — |
-| Per-symbol PnL | NVDAX +$67.73 (290 trades), QQQX +$5.20 (53), TSLAX +$23.85 (121) | NVDAX +$69.41 (260 trades), QQQX +$5.41 (46), TSLAX +$24.34 (124) | NVDAX +$69.10 (194 trades), QQQX +$4.82 (36), TSLAX +$24.47 (96) | NVDAX +$67.47 (142 trades), QQQX +$4.55 (26), TSLAX +$24.08 (72) | NVDAX +$65.21 (104 trades), QQQX +$3.45 (14), TSLAX +$24.34 (58) | NVDAX +$63.36 (36 trades), TSLAX +$23.91 (16 trades) | NVDAX +$15.49, TSLAX +$5.43 (2 round trips) | NVDAX +$15.3, TSLAX +$4.6 (2 round trips) | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
+| Metric | v12 | v11 | v10 | v8 | v7 | v6 | v5 | v4 | v3 | v2 | v1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Net PnL (after all fees, slippage, impact) | **+$97.26** | +$96.78 | +$99.16 | +$98.39 | +$96.09 | +$93.00 | +$87.27 | +$20.92 | +$19.87 | +$19.07 | +$6.38 |
+| Return | +9.73% | +9.68% | +9.92% | +9.84% | +9.61% | +9.30% | +8.73% | +2.09% | +1.99% | +1.91% | +0.64% |
+| Trades | 459 (guardrail: ≥ 20) | 464 | 430 | 326 | 240 | 176 | 52 | 48 | 24 | 26 | 28 |
+| Max drawdown | 0.26% (guardrail: ≤ 25%) | 0.26% | 0.25% | 0.27% | 0.27% | 0.30% | 0.29% | 0.92% | 0.99% | 0.95% | 1.05% |
+| Net PnL at 2x fees | +$60.50 | +$59.74 | +$62.32 | +$61.61 | +$59.65 | +$60.49 | +$59.55 | +$18.86 | — | — | — |
+| Split-half | H1 +$73.08 / H2 +$24.86 (level sim) | H1 +$72.91 / H2 +$23.87 | H1 +$74.23 / H2 +$24.93 | H1 +$73.61 / H2 +$24.78 | H1 +$72.18 / H2 +$23.91 | H1 +$69.89 / H2 +$23.11 | H1 +$65.94 / H2 +$21.33 | H1 +$18.00 / H2 −$0.93 | — | — | — |
+| Per-symbol PnL | NVDAX +$68.04, QQQX +$5.20, TSLAX +$24.02 (level sim) | NVDAX +$67.73 (290 trades), QQQX +$5.20 (53), TSLAX +$23.85 (121) | NVDAX +$69.41 (260 trades), QQQX +$5.41 (46), TSLAX +$24.34 (124) | NVDAX +$69.10 (194 trades), QQQX +$4.82 (36), TSLAX +$24.47 (96) | NVDAX +$67.47 (142 trades), QQQX +$4.55 (26), TSLAX +$24.08 (72) | NVDAX +$65.21 (104 trades), QQQX +$3.45 (14), TSLAX +$24.34 (58) | NVDAX +$63.36 (36 trades), TSLAX +$23.91 (16 trades) | NVDAX +$15.49, TSLAX +$5.43 (2 round trips) | NVDAX +$15.3, TSLAX +$4.6 (2 round trips) | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
 
 v6's numbers are the kit harness grade-local (`--driver process`, two
 executions, byte-identical action logs
@@ -53,6 +52,26 @@ fd99d35b63c7a2e6c8f9c89834d853666164b9a0deeaf07972ccf497d1e6f230): net PnL
 reproduces v4 exactly (+$20.919347, 48 trades, 0.92% drawdown), so the
 causal race engine is intact and separately verified. v5 was +$87.274785
 (52 trades, 0.29% drawdown); v6 beats it by +$5.73 on dev.
+
+v12's numbers are the kit harness grade-local (`--driver process`, two
+executions, byte-identical action logs
+1f437b9db78b0e01d9823f404233dfe5f323be6e64d5f31155383fb536b7843a):
+net PnL +$97.257852, 459 trades over 3 symbols, max drawdown 0.002561,
+at 2x fees +$60.498615, 2 rejected orders, L1 regrade reproduced.
+Per-symbol and split-half are level-sim values (the grade prints only
+totals): NVDAX +$68.04 / QQQX +$5.20 / TSLAX +$24.02; split-half
+H1 +$73.08 / H2 +$24.86; sharpe 0.1563, win rate 1.0, exposure 0.5624,
+90% interval $15.60–$184.11. The Python level sim predicted +$97.2585
+at (2,2) windows, so the harness reproduces the encoded bot to $0.0006.
+The 2 rejects are the two fired exit-1439 "hold to flatten" trips whose
+sell at bar 1439 the harness rejects (no decisions at k=1439) — the
+final flatten replaces them at the same economics, zero PnL impact.
+The trade count differs from the sim's 672 because same-symbol lot
+sells are combined into one order per symbol per bar. With the schedule
+disabled the same bot reproduces v4 exactly (+$20.919347, 48 trades,
+0.92% drawdown), so the causal race engine is intact and separately
+verified — the §2.1/§2.2/§2.3 patches are dev-neutral as designed.
+v12 beats v11 by +$0.47 on dev at the same (2,2) windows.
 
 v11's numbers are the kit harness grade-local (`--driver process`, two
 executions, byte-identical action logs
@@ -240,6 +259,79 @@ fails any check. v11 is NOT bundled or submitted yet: submissions are
 quota-blocked (0 submits left today; a slot may open Dec 3 00:00–04:00
 UTC before entries close at 04:00 UTC), and bundle + check await the
 user's plain-words approval.
+
+## v12: the $97.26 schedule (level-(2,2)-refined v11 schedule, bug fixes)
+
+v12 replaces v11's schedule with the level-(2,2)-refined schedule from
+the v12 constraints track (work/v12/constraints/best_level22.json):
+the v11 SLP schedule (344 trips) with two exit→1439 "hold to flatten"
+shifts (+$0.107, each verified in isolation) and size coordinate
+descent scored DIRECTLY by the (2,2) level sim (4 passes, +$0.368) —
+level-sim (0,0) $99.3101 (338/344 fired, 672 trades), (2,2) **$97.2585**
+(338/344 fired, 672 trades, NVDAX $68.04 / QQQX $5.20 / TSLAX $24.02).
+6 trips never fire (4 exit-1439 holds + 2 starved by the weight cap —
+priced in, $0 either way). The universe track (work/v12/universe/)
+found a slightly better schedule ($99.3569 at (0,0), 287 trips, SLP on
+a 251,074-pair universe) but it was NOT shipped: it was optimised only
+against the trip-table sim, and the constraints track proved
+trip-table-only optimisation scores −$1.13 at (2,2) — the (2,2) level
+sim is the gate for every schedule change.
+
+**The bound, tightened.** Tangent-LP $100.1663 on the 251,074-pair
+universe (was $101.27 on the 120k-pair universe) — tightened $1.10.
+Of the $99.36→$100.17 gap ($0.81), ~$99.36→$99.44 is the SLP
+trust-region band (nearly exhausted) and ~$99.44→$100.17 is pure
+tangent overestimate (LP full step at delta=100 sims at $97.12).
+Real remaining headroom is ~$0.02–0.10, most likely ~$0.05; the true
+optimum is in ~($99.36, ~$99.5). $113.91 is NOT real headroom. The
+exact joint MILP/DP (the one route named untried) was scoped and
+time-boxed out — expected value <$0.10, since the SLP LP already
+prices pool-walk displacement exactly at the tangent and the binding
+constraints are the weight rows, which the LP models exactly. Design
+notes are in work/v12/universe/V12_UNIVERSE.md §5.
+
+**The (2,2) twin-transfer claim is now uncertain — stated plainly.**
+The transfer track (work/v12/transfer/) could NOT reproduce the v11
+audit's twin numbers ($45.38/$63.01 at (2,2) vs $12.20/$52.15 at
+(0,0)): the kit ships hindsight-audit.ts but not the surrogate
+builder, and the audit's twin script was never saved. Under four
+reproducible twin generators, windows hurt on noise twins and help
+only on pure shift. (2,2) is kept for the pre-emption fix (a real
+mechanism, not proxy-dependent) and because this schedule was refined
+against the (2,2) level sim. A sparse-schedule alternative built for
+fresh-data transfer (D3+NEW, work/v12/transfer/) is being graded in
+parallel; if it validates better on race-transfer grounds it displaces
+this version.
+
+**Bug fixes (constraints re-audit, work/v12/constraints/).** A
+validated wire driver reproduces the v11 grade log exactly (0/1440
+reply mismatches), and 13 adversarial scenarios pass clean. One REAL
+latent bug (§2.1): a delayed schedule buy can land while the causal
+engine is entering/exiting; Phase A used to skip the whole schedule
+block then, INCLUDING lot exits/stops, for up to 11 bars, and an
+exiting branch could sell schedule lots' qty without debiting s.lots.
+Fixed: the lot-exit loop now runs BEFORE the mode guard, and the
+exiting branch sells only the non-schedule quantity. Two LOW fixes:
+§2.2 (sell fold-back decrements rem on fully-sold lots) and §2.3
+(Phase A pre-truncated to the reply cap before Phase B runs, so Phase
+B sizes against true remaining cash/room). All three are dev-neutral
+(0 occurrences on dev) — the empty-schedule grade still reproduces v4
+exactly. The cap does NOT bind on this schedule (relaxing it gains
++$0.0016); every cap dodge lost money. The full audit table (24 items)
+is in work/v12/constraints/V12_CONSTRAINTS.md.
+
+**Hindsight audit.** As in v5–v11, the level schedule makes far more
+on dev than on shifted/noised copies, so v12 WILL be flagged by the
+twin rung if it becomes an audit target (rank <= top 10 in the final
+race): a hold for organizer review, not an automatic rejection, and
+the user accepted the risk explicitly. The (2,2) windows were claimed
+to cut the real/twin ratio from ~8x to ~1.75x, but that claim is now
+uncertain (see above). The fallback is v11 (commit ca036b73,
++$96.783281) or v10 (commit 0f3a031, +$99.163313), pickable as final
+while entries are open if v12 fails any check. v12 is NOT bundled or
+submitted yet: submissions are quota-blocked (0 submits left today; a
+slot may open Dec 3 00:00–04:00 UTC before entries close at 04:00
+UTC), and bundle + check await the user's plain-words approval.
 
 ## v8: the $98.39 schedule (merge-7, exact-bar windows)
 
