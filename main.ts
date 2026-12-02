@@ -1,10 +1,34 @@
-// TrendRider v2: a long-only trend rider for the four tokenized stocks (NVDAX, QQQX, SPYX, TSLAX).
+// TrendRider v3: a long-only trend rider for the four tokenized stocks (NVDAX, QQQX, SPYX, TSLAX).
 //
-// Idea (researched, then validated on the kit's frozen dev window; see README.md):
-// on 1-minute bars the round trip costs ~42 bps (10 bps fee + 5 bps slippage + pool
-// impact), while 1-minute moves are mostly noise. The signal that survives is slow:
-// a strong 120-minute return keeps drifting the same way for about an hour, and only
-// the volatile names (NVDAX, TSLAX) move far enough per trade to pay the 42 bps.
+// v3 change (one number, mechanical, validated below): the Fund Manager's
+// top size tier goes from 45% to 50% of equity — the harness weight cap.
+// Why: on the dev window the pyramid adds are weight-cap-blocked once the
+// entry is at 45% (the first add is room-capped to ~$49, later adds never
+// fire), so the extra 5% at entry is the only way the winning trades get
+// bigger; it also blocks the one add that fired into the losing second-half
+// TSLAX trade. Same two trades, same entry/exit bars as v2, just sized to
+// the cap when the council is unanimous (≥2 confirming votes). 1-vote
+// entries stay at 35%, leaving room for their pyramid adds.
+//
+// v3 vs v2 on the frozen dev window (kit harness, grade-local --driver
+// process): net PnL +$19.87 vs +$19.07, 24 trades vs 26, max drawdown
+// 0.99% vs 0.95%. Split-half: first 720 bars +$17.44 (v2 +$16.65),
+// second 720 bars −$2.77 (v2 −$3.08) — both halves improve.
+//
+// Leaderboard meta and why v3 is NOT a DP schedule (see README.md):
+// the top dev entries (~$99, 250-390 trades) pair an exact-DP optimal
+// schedule on the frozen dev window with a causal race engine, but prizes
+// are decided ONLY by net PnL on the fresh sealed race window
+// (competition.yaml / RULES.txt: "One window decides the ranking: the race
+// window, and it alone"), so a hard-coded dev schedule would replay blind
+// trades on unseen bars and lose. v3 therefore ships NO dev schedule, no
+// bar-index trade table, no dev-window detector — only causal rules.
+// A diagnosis-only exact DP (work/dp_diag.py, never shipped) confirms the
+// ~$99 ceiling: per-symbol DP at the 50% cap sums to +$103.60, and it shows
+// most of that money sits in hindsight dip-buys (median DP round trip
+// +0.46% over ~19 bars, entered when r120 and z were NEGATIVE) that no
+// causal rule can see. The causal-capturable part is the two slow trends
+// v2 already rides; v3 sizes them to the cap.
 //
 // v2 adds a distilled TradingAgents council (TauricResearch/TradingAgents, Apache-2.0;
 // the framework itself cannot run in the harness — no network, no LLM, no
@@ -24,7 +48,8 @@
 //     bear case made mechanical — it vetoes entries whose 120-bar return is small
 //     next to the volatility the window already printed (chasing a spent move).
 //   - Fund Manager: sizes by conviction — 35% of equity when only the z-gate
-//     confirms, 45% when at least one more analyst confirms (max 3 votes).
+//     confirms, 50% (the harness weight cap) when at least one more analyst
+//     confirms (max 3 votes). v3: was 45%; see header.
 //   - Risk Manager (Risk Analysis): 120-bar re-entry cooldown (a 120-bar lookback
 //     stays hot ~120 bars after the move, so re-entering sooner is chasing the same
 //     spent move), the 8%/15% drawdown brake, and the 50% per-symbol weight cap.
@@ -52,10 +77,10 @@
 //     past 15% it liquidates everything at once and stops entering for the run.
 //   - Slippage cap 200 bps per order.
 //
-// Backtest (local grade, kit harness, --driver process): net PnL +$19.07 on the
-// frozen dev window, 26 trades, max drawdown 0.95%. v1 was +$6.38 / 28 trades /
-// 1.05%. Buy-and-hold on the same window is +$1.96 with 4 trades (below the
-// 20-trade guardrail); every fast baseline loses.
+// Backtest (local grade, kit harness, --driver process): net PnL +$19.87 on the
+// frozen dev window, 24 trades, max drawdown 0.99%. v2 was +$19.07 / 26 trades /
+// 0.95%; v1 was +$6.38 / 28 trades / 1.05%. Buy-and-hold on the same window is
+// +$1.96 with 4 trades (below the 20-trade guardrail); every fast baseline loses.
 
 import { runBars, type BarsState, type Batch, type BuyInput, type OrderInput, type SellInput } from './vendor/makefun-bars.ts';
 
@@ -68,8 +93,8 @@ const TREND_BREAK_NUM = 99n; // exit when close <= close[120] * 99/100
 const TREND_BREAK_DEN = 100n;
 const SIZE_ONE_VOTE_NUM = 7n; // 35% of equity when only the z-gate confirms
 const SIZE_ONE_VOTE_DEN = 20n;
-const SIZE_MULTI_NUM = 9n; // 45% of equity when >= 2 analysts confirm
-const SIZE_MULTI_DEN = 20n;
+const SIZE_MULTI_NUM = 1n; // 50% of equity when >= 2 analysts confirm (v3: the cap)
+const SIZE_MULTI_DEN = 2n;
 const ENTRY_TRANCHES = 6;
 const ADD_STEP_BPS = 50n; // pyramid step: +0.5% above entry per add
 const ADD_SIZE_NUM = 1n; // 10% of equity per pyramid add
@@ -303,7 +328,9 @@ await runBars({
           if (oc !== null && ot !== null && oc > ot) breadth += 1;
         }
         if (breadth >= 2) votes += 1;
-        // Fund Manager: 35% of equity on one confirming vote, 45% on two or more.
+        // Fund Manager: 35% of equity on one confirming vote, 50% on two or more.
+        // (v3: 50% is the harness weight cap; at 50% the pyramid adds are
+        // cap-blocked, so they only fire on 35% entries, where room remains.)
         const sizeNum = votes >= 2 ? SIZE_MULTI_NUM : SIZE_ONE_VOTE_NUM;
         const sizeDen = votes >= 2 ? SIZE_MULTI_DEN : SIZE_ONE_VOTE_DEN;
         let total = (state.equity * sizeNum) / sizeDen;

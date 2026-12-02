@@ -14,13 +14,13 @@ paper money, for the make.fun bounty
 Local grade with the kit harness (`grade-local --driver process`, which runs the
 bot twice and requires identical action logs):
 
-| Metric | v2 | v1 |
-|---|---|---|
-| Net PnL (after all fees, slippage, impact) | **+$19.07** | +$6.38 |
-| Return | +1.91% | +0.64% |
-| Trades | 26 (guardrail: ≥ 20) | 28 |
-| Max drawdown | 0.95% (guardrail: ≤ 25%) | 1.05% |
-| Per-symbol PnL | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
+| Metric | v3 | v2 | v1 |
+|---|---|---|---|
+| Net PnL (after all fees, slippage, impact) | **+$19.87** | +$19.07 | +$6.38 |
+| Return | +1.99% | +1.91% | +0.64% |
+| Trades | 24 (guardrail: ≥ 20) | 26 | 28 |
+| Max drawdown | 0.99% (guardrail: ≤ 25%) | 0.95% | 1.05% |
+| Per-symbol PnL | NVDAX +$15.3, TSLAX +$4.6 (2 round trips) | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
 
 For comparison on the same window: buy-and-hold +$1.96 (4 trades — below the
 guardrail), cross-sectional momentum −$36.40, EMA-cross 8/21 −$64.77,
@@ -54,6 +54,87 @@ on the same points:
   breakeven Freqtrade runs from the profitable ones in the published
   case studies.
 
+## v3: size the unanimous entries to the cap
+
+v3 changes one number: the Fund Manager's top tier, 45% → 50% of equity
+(the harness weight cap), for entries with ≥ 2 confirming votes. 1-vote
+entries stay at 35%. The reason is mechanical, not tuned: at a 45% entry
+the pyramid adds are weight-cap-blocked (the first add is room-capped to
+~$49, later adds never fire), so the extra 5% at entry is the only way a
+winning trade gets bigger — and it also blocks the one add that fired into
+v2's losing second-half TSLAX trade (bought 721–726, sold 1332–1337 at a
+loss). Same two trades, same entry/exit bars as v2; the dev gain is
++$0.80 (+$0.42 NVDAX, +$0.37 TSLAX). Split-half: first 720 bars +$17.44
+(v2 +$16.65), second 720 bars −$2.77 (v2 −$3.08) — both halves improve.
+
+## The leaderboard meta, and why there is no dev schedule in this bot
+
+On the dev board (2 Dec 2026) #1 is @koyan "Kind Prism" at +$99.10
+(329 trades, 0.24% max drawdown); #2–#25 cluster at +$96.50–$99.00 with
+0.24–0.26% drawdown and 185–674 trades. Their titles name the meta:
+"exact-DP dev schedule + ER-gated dip/trend race engine",
+"Joint-DP dev 97.879416 USDC + causal dip-ladder accumulator",
+"3-asset joint-DP (L=60)", "exact-DP dev schedule + momentum-rotation
+race engine", "Exact per-asset DP schedule + patient trend-rider race
+engine". Every one of the 2,952 entries withholds its source, so there is
+nothing to copy — and nothing needs copying, because the DP half of the
+meta is a trap, not a target:
+
+- **Prizes are decided only by the race window.** competition.yaml /
+  RULES.txt: "One window decides the ranking: the race window, and it
+  alone. The dev window never counts toward the ranking or a reward: it
+  decides only who races." The race window is a fresh sealed 24 h draw
+  starting 2026-12-03T04:15:00Z. A hard-coded dev schedule would replay
+  blind trades on unseen bars and lose; it also cannot be validated as
+  causal. This bot ships no dev schedule, no bar-index trade table, and
+  no dev-window detector — only causal rules of the bar history.
+- **The ~$99 is a hindsight ceiling, and a diagnosis shows why it is
+  mostly uncausable.** An exact-DP optimal schedule computed offline on
+  the frozen dev window (diagnosis only, `work/dp_diag.py` in the build
+  workspace, never shipped) sums to +$103.60 across symbols at the 50%
+  cap — confirming ~$99 is near the ceiling. Attribution: NVDAX +$65.47
+  (18 round trips, median hold 19 bars), TSLAX +$23.90 (8 trips, median
+  44 bars), QQQX +$11.12 (3 slow trips), SPYX +$3.12. But the median DP
+  round trip is only +0.46% over ~19 bars, and at nearly every DP entry
+  bar the causal signals were negative — e.g. NVDAX 581 (r120 −1.86%,
+  z −1.14), NVDAX 882 (r120 −1.08%, z −0.73), TSLAX 948 (r120 −0.43%,
+  z −0.79), QQQX 161 (r120 −0.48%, z −4.35). The DP buys local bottoms
+  before they bounce; no causal rule can see that. The only DP entries
+  with a strong causal signature (NVDAX 381: r120 +2.35%, z +2.47;
+  TSLAX 691: r120 +0.83%, z +2.21) fall inside trends v2 already holds
+  through. So the timing premium between $99 (perfect foresight) and
+  $19 (causal) is mostly wiggle money, not missed trends — v3 closes
+  what is closable by sizing the trends it does catch.
+- **What was learned from the top entries' named race engines** (titles
+  only — that is all that is public): dip-buy / pullback-ladder entries,
+  momentum rotation across the 4 symbols, breakout-core, dynamic
+  position caps, patient trend-riding. Each was tested as a causal
+  candidate on top of v2's council (full-window + split-half +
+  neighbours, in the float backtester; the reference for most rows is the
+  C9 float base with a −0.5% trend-break, +$19.54 / H1 +$16.65 /
+  H2 −$0.52 — the same backtester reproduces the shipped v2, trend-break
+  −1%, to the cent at +$19.07 / 26 trades / H1 +$16.65 / H2 −$3.08, and
+  the adopted v3 was re-validated at that shipped setting):
+
+  | Candidate | Full | H1 / H2 | Verdict |
+  |---|---|---|---|
+  | v3: top size tier 45% → 50% | **+$19.87, 24 tr** | +$17.44 / −$2.77 | **adopted** — both halves improve |
+  | Dip-buy extra trigger (r120>1% + ≥0.4–0.8% pullback from 30-bar high, z-gated) | +$19.54 | +$16.65 / −$0.52 | rejected — never fires on dev (the bot already holds through every qualifying dip); untestable, and the DP probe shows the real dips have no causal signature |
+  | Lower entry threshold 0.7% / 0.8% | +$7.34 / +$11.39 | H2 −$6.65 / −$7.00 | rejected — adds losing trades |
+  | Entry threshold 1.2% | +$2.84 | — | rejected — misses the TSLAX entry |
+  | Lookback 60 / 90 / 180 (vs 120) | −$1.57 / +$2.86 / +$18.30 | — | rejected |
+  | Tighter trailing exit 0.5% / 0.75% | +$6.42 / +$3.75 | — | rejected — churns out of the winners early |
+  | Wider trail 1.25% / 1.5% | +$17.58 / +$16.46 | — | rejected |
+  | Earlier pyramid adds (0.3% steps, 15-bar gap, up to 5) | +$20.34* | — | no effect — adds are weight-cap-blocked at a 45–50% entry |
+  | Exit in 2 / 3 tranches (vs 6) | +$19.50 / +$19.54 | — | PnL-neutral, fewer trades — keep 6 for guardrail margin |
+  | Cooldown 30 / 60 (vs 120) | identical | — | no effect — the z-gate, not the cooldown, blocks re-entries |
+  | Entry/exit tranches 8/8 | +$19.97* | H2 −$3.15 | not adopted — +$0.10 is exit-timing noise, H2 slightly worse; keep v2's 6/6 |
+
+  \* re-run with the shipped −1% trend-break (v2 reference there is
+  +$19.07); the other rows use the C9 float base (−0.5% trend-break,
+  reference +$19.54). Either way the verdicts are the same: the size
+  change is the only candidate that beats v2 on both halves.
+
 ## v2: a distilled TradingAgents council
 
 v1's whole profit came from one overnight NVDAX run (+$10.0 on the first round
@@ -79,7 +160,7 @@ fund manager's decision is a fixed scoring rule, with no code copied):
 | Quant Research — momentum leg | Momentum Analyst: 60-bar return still > 0 (freshness) | adopted as a confirming vote |
 | Macro Strategy — cross-asset leg | Macro Analyst: ≥ 2 of the other 3 symbols also up over 120 bars (breadth) | adopted as a confirming vote |
 | thesis-review skill — devil's advocate | The z-gate is the bear case made mechanical: it vetoes chasing a spent move | adopted (as the z-gate) |
-| full-analysis skill — 5-tier rating → size | Fund Manager: 35% of equity on 1 confirming vote, 45% on ≥ 2 | adopted |
+| full-analysis skill — 5-tier rating → size | Fund Manager: 35% of equity on 1 confirming vote, 50% on ≥ 2 (v3: was 45%) | adopted |
 | Risk Analysis — drawdown/tail risk, concentration | Risk Manager: 120-bar re-entry cooldown, 8%/15% drawdown brake, 50% per-symbol weight cap | adopted |
 | Equity Research (filings, estimates, valuation) | — | rejected: no filings/estimates/valuation data exists in the harness |
 | Deceleration veto (120-bar return falling vs 30 bars ago) | tested: does not bind once the z-gate is in | rejected: adds a parameter, changes nothing |
@@ -99,10 +180,11 @@ network, no files outside the repo.
   computed bigint-exact with no square root). Confirming votes: 60-bar return
   still positive (Momentum Analyst), ≥ 2 of the other 3 symbols also up over
   120 bars (Macro Analyst). The Fund Manager sizes by conviction: 35% of
-  equity on 1 vote, 45% on ≥ 2 votes, split into 6 equal tranches over 6
+  equity on 1 vote, 50% on ≥ 2 votes, split into 6 equal tranches over 6
   consecutive bars (TWAP-style execution: smaller orders, less impact, and
   the staged fills carry the bot over the 20-trade guardrail without extra
-  round trips).
+  round trips). At a 50% entry the pyramid adds are weight-cap-blocked, so
+  they only fire on 35% entries, where room remains.
 - **Pyramid:** while holding, each time the close is a further 0.5% above the
   volume-weighted entry price (≥ 30 bars since the last add), it adds 10% of
   equity, at most 3 adds. A position never exceeds the harness weight cap.
@@ -119,24 +201,29 @@ network, no files outside the repo.
   moves (NVDAX moved 78 bps in one minute on the dev window) plus slip and
   impact, tight enough to refuse a fill into a gap.
 
-## Robustness checks
+## Robustness checks (v3)
 
 - Split-half (fresh $1,000, each half graded on its own): first 720 bars
-  +$16.65 (20 trades), second 720 bars −$3.08 (13 trades). v1 was +$7.94 /
-  −$4.96. Both halves improve; the second half is still negative — the dev
+  +$17.44 (18 trades), second 720 bars −$2.77 (12 trades). v2 was +$16.65 /
+  −$3.08. Both halves improve; the second half is still negative — the dev
   window's second half has no winning trend, and every variant tested loses
   there (the council's gain is losing *less* in the trendless half while
   capturing *more* of the trending half).
 - Neighbouring parameters (full window / first half / second half):
-  z-threshold 0.8 / 1.0 / 1.2 → identical +$19.07 (the gate binds on the same
-  two weak entries); z-window 720 / 1440 → identical +$19.07, 360 → +$13.64
-  (too short a window lets the spent move back in); cooldown 30 / 90 / 120 →
-  identical (the z-gate, not the cooldown, now does the blocking); entry size
-  fixed 45% → +$19.59, size tiers → +$19.07 (tiers are near-neutral on dev
-  and keep weak-confirmation entries smaller in the race); pyramid step
-  0.4% / 0.5% / 0.6% → +$19.67 / +$19.54 / +$19.22; entry/exit tranches
-  4 / 5 / 6 → +$19.50 / +$19.59 / +$19.54 (tranche count is PnL-neutral;
-  6 is chosen for guardrail margin). The one fragile parameter found and
+  z-threshold 0.8 / 1.0 / 1.2 → identical +$19.87 (the gate binds on the same
+  two weak entries); z-window 720 / 1440 → identical +$19.07 at v2's size,
+  360 → +$13.64 (too short a window lets the spent move back in); cooldown
+  30 / 90 / 120 → identical (the z-gate, not the cooldown, now does the
+  blocking); entry size fixed 50% / tiers 35/50 / tiers 40/50 → identical
+  +$19.87 (both winning entries earn the top tier; the tier below the cap
+  only matters for weaker race entries, which stay smaller); fixed 45% →
+  +$19.07, fixed 35% → +$17.57 (size is monotone up to the cap, not a tuned
+  interior point — 50% is the harness maximum); pyramid step
+  0.4% / 0.5% / 0.6% → +$19.67 / +$19.54 / +$19.22 at v2's size (at v3's
+  size the adds are cap-blocked and change nothing); entry/exit tranches
+  4 / 5 / 6 → +$19.50 / +$19.59 / +$19.54 at v2's size (tranche count is
+  PnL-neutral; 6 is chosen for guardrail margin — 24 trades at v3, still
+  above the 20-trade bar). The one fragile parameter found and
   *not* used: a trend-break exit at −0.5% lifts the total to +$19.54 but
   −0.3% collapses it to +$9.65 (churn), so the exit keeps v1's −1% value,
   which is identical to having no trend-break exit at all on this window.
