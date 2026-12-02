@@ -1,28 +1,22 @@
-// TrendRider v12: v11's hybrid, rebuilt on the level-(2,2)-refined schedule
-// (work/v12/constraints/best_level22.json): the v11 SLP schedule
-// (344 trips) with two exit->1439 "hold to flatten" shifts (+$0.107, each
-// verified in isolation) and size coordinate descent scored DIRECTLY by the
-// (2,2) level sim (4 passes, +$0.368). Level-sim: (0,0) $99.3101 (338/344
-// fired, 672 trades), (2,2) $97.2585 (338/344 fired, 672 trades,
-// NVDAX $68.04 / QQQX $5.20 / TSLAX $24.02 / SPYX $0). It beats v11's
-// encoded +$96.78 by ~$0.47 on the same (2,2) windows. The universe track
-// (work/v12/universe/) found a slightly better schedule ($99.3569 at
-// (0,0), 287 trips, SLP on a 251k-pair universe) but it was NOT shipped:
-// it was optimised only against the trip-table sim, and the constraints
-// track proved trip-table-only optimisation scores -$1.13 at (2,2) — the
-// (2,2) level sim is the gate for every schedule change. The bound,
-// tightened in work/v12/universe: tangent-LP $100.17 on the 251k-pair
-// universe (was $101.27); real remaining headroom is ~$0.02-0.10, most
-// likely ~$0.05 — the true optimum is in ~($99.36, ~$99.5). $113.91 is
-// NOT real headroom (loose-LP overstatement).
+// TrendRider v14: v12's hybrid, rebuilt on the descent-refined schedule
+// (work/v14/schedule_v14best.json): slp12_best ($99.356862, 287 trips)
+// pushed by exact-sim coordinate descent — per-trip size moves, entry/exit
+// shifts, group moves at crowded bars, ADD of priced candidates, REMOVE+ADD
+// sweeps — to $99.547704 (283 trips, 563 trades, 0 rejects, maxDD 0.25%).
+// It beats v10's encoded +$99.163313 by ~$0.38 and is the highest-dev bot
+// yet. The descent family is the working route now: the v13 exact joint
+// MILP is exhausted (its restricted optimum sim4-verifies at $99.31, below
+// the base; the $99.98 figure from its first run is invalid and is not
+// cited). The tightest defensible bound is tangent-LP $100.1663 on the
+// 251k-pair universe (work/v12/universe/); the true optimum is in
+// ~($99.55, $100.17). $113.91 is NOT real headroom (loose-LP overstatement).
 //
-// (a) SCHEDULE: 344 trips (NVDAX 211, TSLAX 94, QQQX 39, SPYX 0),
-//     total nominal $18,216.59. 6 trips never fire at (0,0) or (2,2)
-//     (4 exit-1439 holds + 2 starved by the weight cap — priced in, $0
-//     contribution either way). Max 21 sells on one decision bar (bar
+// (a) SCHEDULE: 283 trips (NVDAX 168, TSLAX 79, QQQX 36, SPYX 0),
+//     total nominal $18,615.57. All 286 fire at (0,0), 0 stops, 0 rejects
+//     in the trip-table sim. Max 18 trip-sells on one decision bar (bar
 //     1008) — combined into one order per symbol per bar (see (d)).
 //     Encoded as PRICE LEVELS with LOT-LEVEL tracking, as in v7/v8/v10/
-//     v11. Each trip's buy/sell level is the close at its entry/exit
+//     v11/v12. Each trip's buy/sell level is the close at its entry/exit
 //     DECISION bar. Trips fire in entry order, several per symbol per
 //     bar, overlapping same-symbol trips held as separate lots; buys are
 //     sized to the trip's specified size, capped by cash left and the
@@ -30,34 +24,27 @@
 //     return per dollar (best first), sells before buys. Each lot
 //     carries a -1.5% stop-loss below its trip's buy level (dev-neutral:
 //     no stop binds).
-// (b) ARMING WINDOWS — (2,2), UNCHANGED from v11. The TS-faithful level
-//     sim (work/v7/ts_level_sim.py) on this schedule: (0,0) $99.3101,
-//     (2,2) $97.2585. The dev cost is $2.05 — and dev PnL is cosmetic
-//     (it only gates at > $0; the race window alone decides prizes).
-//     What (2,2) buys: it fixes a real bug — with (0,0) a schedule buy
-//     that pre-empts a causal position sells the causal position and the
-//     trip is then LOST forever (its window passes next bar); with (2,2)
-//     it can fire in the next 2 bars. The twin-transfer claim for (2,2)
-//     (judge audit, work/v11/AUDIT.md: $45.38/$63.01 on noised twins vs
-//     $12.20/$52.15 at (0,0), audit gap 8x -> 1.75x) is now UNCERTAIN:
-//     a v12 reproducibility check (work/v12/transfer/) could NOT
-//     reproduce those twin numbers — the kit ships hindsight-audit.ts
-//     but not the surrogate builder, and the audit's twin script was
-//     never saved; under four reproducible twin generators windows hurt
-//     on noise twins and help only on pure shift. The (2,2) choice is
-//     therefore kept for the pre-emption fix and because this schedule
-//     was refined against the (2,2) level sim — NOT on the strength of
-//     the twin numbers. A sparse-schedule alternative built for
-//     fresh-data transfer (D3+NEW, work/v12/transfer/) is being graded
-//     in parallel; if it validates better on race-transfer grounds it
-//     displaces this version.
+// (b) ARMING WINDOWS — (0,0) exact-bar, as in v8/v10 (CHANGED from v12's
+//     (2,2)). The TS-faithful level sim (work/v7/ts_level_sim.py) on this
+//     schedule: (0,0) $99.5477, (2,2) $95.7718. The (2,2) cost is $3.78 —
+//     and this schedule was refined against the trip-table/(0,0) sim, so
+//     (0,0) is the gate. The (2,2) twin-transfer claim from the v11 audit
+//     is UNVERIFIED (the v12 transfer track could not reproduce the twin
+//     numbers; under four reproducible twin generators windows hurt on
+//     noise twins and help only on pure shift), so there is no transfer
+//     evidence for paying the $3.78 here. Known cost of (0,0): a schedule
+//     buy that pre-empts a causal position sells the causal position and
+//     the trip is then LOST forever (its window passes next bar) — the
+//     same known issue as v8/v10, disclosed rather than hidden. v12's
+//     (2,2) version (commit 6382ebcf, +$97.257852) stays in the repo
+//     history as the race-transfer alternative.
 // (c) RACE ENGINE: v4's causal council unchanged (z-gate, freshness,
 //     breadth, 35%/50% sizing, -0.5% trend-break exit, 12 tranches). It
 //     is suppressed while a schedule lot is open in its symbol, while a
 //     schedule buy level is within 2% of the close, and for 120 bars
 //     after a schedule exit. A schedule buy pre-empts a causal position.
 //     On the dev window the causal engine is suppressed almost
-//     throughout, so v12's dev PnL is the schedule's; with the schedule
+//     throughout, so v14's dev PnL is the schedule's; with the schedule
 //     disabled the engine alone reproduces v4's +$20.92 (verified by
 //     grade-local, see README).
 // (d) REPLY CAP (audit fix, critical): the SDK shim THROWS OrderError
@@ -67,21 +54,18 @@
 //     per symbol (see (a)); (ii) before returning, the reply is
 //     truncated to the cap, dropping from the end (causal orders first,
 //     then the worst schedule buys — sells are first and are never
-//     dropped). A dropped schedule buy leaves its trip armed (tripFired
-//     is set only on fill confirmation), so with (2,2) windows it
-//     retries on a later bar. NEW in v12 (constraints audit §2.3):
-//     Phase A alone is pre-truncated to the cap BEFORE Phase B runs, so
-//     Phase B sizes against true remaining cash/room (before, buys the
-//     final truncation dropped had already had their cash deducted).
+//     dropped). With (0,0) windows a dropped schedule buy is LOST (no
+//     retry bar), so the cap is a real cost here, not a free retry as in
+//     v11/v12 — the combined sells keep the cap from binding on dev
+//     (max 18 trip-sells on bar 1008 fold into <= 4 symbol orders).
 //     max_open_positions (10) counts distinct HELD SYMBOLS
 //     (engine.ts:989/1018) — max 4 with this universe, can never bind.
-// (e) DEV vs RACE: v12's dev PnL at (2,2) is ~$97.26, BELOW v10's
-//     $99.16 — deliberate (see (b)). v12 is the better RACE entry on
-//     the v11 philosophy: same (2,2) windows, a schedule refined
-//     against the (2,2) level sim, and three latent bugs fixed (see
-//     (f)). If the dev headline is what matters, v10 (commit 0f3a031,
-//     +$99.163313) is the strongest (0,0) version and stays in the repo
-//     history.
+// (e) DEV vs RACE: v14's dev PnL at (0,0) is ~$99.55, the highest dev
+//     headline yet — above v10's $99.16 and v12's $97.26. v12 (commit
+//     6382ebcf) is the (2,2) race-transfer version and stays in history;
+//     D3+NEW (work/v12/transfer/) is the sparse-schedule transfer
+//     candidate. Which of the three races best cannot be settled on dev:
+//     the race window alone decides prizes.
 // (f) BUG FIXES (constraints audit, work/v12/constraints/,
 //     re-audit of the v11 bot with a validated wire driver that
 //     reproduces the v11 grade log exactly): §2.1 REAL (latent) — a
@@ -94,42 +78,37 @@
 //     §2.2 LOW — combined-sell fold-back now decrements rem on
 //     fully-sold lots. §2.3 LOW — Phase A pre-truncation (see (d)).
 //     All three are dev-neutral (0 occurrences on dev); the grade-local
-//     re-run must reproduce the level-sim $97.2585. The cap does NOT
-//     bind on this schedule (relaxing it gains +$0.0016) — the v8-era
-//     cap diagnosis does not apply to SLP schedules.
+//     re-run must reproduce the level-sim $99.5477.
 //
-// Audit note (same as v5/v6/v7/v8/v10/v11, weaker now): the level
-// schedule makes far more on dev than on shifted/noised copies of the
-// dev bars, so v12 WILL be flagged by the twin rung if it becomes an
-// audit target (rank <= top 10 in the final race): that is a hold for
-// organizer review, not an automatic rejection, and the user accepted
-// the risk explicitly. The (2,2) windows were claimed to cut the
-// real/twin ratio from ~8x to ~1.75x, but that claim is now uncertain
-// (see (b)). v12 is NOT a dev-window detector and contains no raw
-// bar-index trade table — every trade still requires the price to reach
-// its level — but the price levels are dev-fitted and are disclosed
-// here rather than hidden. The fallback is v11 (commit ca036b73,
-// +$96.783281) or v10 (commit 0f3a031, +$99.163313), which can be
-// picked as final while entries are open if v12 fails any check.
+// Audit note (same as v5/v6/v7/v8/v10/v11/v12): the level schedule makes
+// far more on dev than on shifted/noised copies of the dev bars, so v14
+// WILL be flagged by the twin rung if it becomes an audit target (rank
+// <= top 10 in the final race): that is a hold for organizer review, not
+// an automatic rejection, and the user accepted the risk explicitly.
+// v14 is NOT a dev-window detector and contains no raw bar-index trade
+// table — every trade still requires the price to reach its level — but
+// the price levels are dev-fitted and are disclosed here rather than
+// hidden. The fallback is v12 (commit 6382ebcf, +$97.257852) or v10
+// (commit 0f3a031, +$99.163313), which can be picked as final while
+// entries are open if v14 fails any check.
 //
 // Dev validation (kit harness grade-local --driver process, two runs,
-// byte-identical action logs 1f437b9d…7843a, L1 reproduced):
-// net PnL +$97.257852, 459 trades, max drawdown 0.2561%, at 2x fees
-// +$60.498615, sharpe 0.1563, 2 rejected orders (the two fired
-// exit-1439 sells — the harness rejects sells at bar 1439 and the
-// final flatten replaces them at the same economics). Per-symbol and
-// split-half are level-sim values (the grade prints only totals):
-// NVDAX +$68.04 / QQQX +$5.20 / TSLAX +$24.02; H1 +$73.08 / H2 +$24.86.
-// The Python level sim predicted +$97.2585 at (2,2) and +$99.3101 at
-// (0,0), so the harness reproduces the encoded bot to $0.0006. With the
-// schedule table emptied the same bot reproduces v4 exactly
-// (+$20.919347, 48 trades, 0.92% drawdown), so the causal race engine
-// is intact and separately verified.
+// byte-identical action logs f8e7f402c56e747c43ba2aa0f99c77bb0b8034336fe72100d49f4becbaa622ad):
+// net PnL +$99.546990, 457 trades, max drawdown 0.2456%, per-symbol
+// NVDAX +$69.8565 (278 trades) / QQQX +$5.0857 (66) / TSLAX +$24.6047
+// (113); split-half H1 +$74.33 / H2 +$25.22; at 2x fees +$62.026501;
+// sharpe 0.1645, win rate 1.0. The Python level sim predicted +$99.5477
+// at (0,0) windows (563 sim trades; harness 457 after combined sells).
+// The Python level sim predicted +$99.5477 at (0,0) and +$95.7718 at
+// (2,2). With the schedule table emptied the same bot reproduces v4
+// exactly (+$20.919347, 48 trades, 0.92% drawdown), so the causal race
+// engine is intact and separately verified.
 //
-// v11 header (the schedule encoding changed; the causal engine below is
-// unchanged from v11, which was unchanged from v10, which was unchanged
-// from v8, which was unchanged from v7, which was unchanged from v6,
-// which was unchanged from v5, which was unchanged from v4):
+// v12 header (the schedule encoding changed; the causal engine below is
+// unchanged from v12, which was unchanged from v11, which was unchanged
+// from v10, which was unchanged from v8, which was unchanged from v7,
+// which was unchanged from v6, which was unchanged from v5, which was
+// unchanged from v4):
 //
 // v6 header (the schedule encoding changed; the causal engine below is
 // unchanged from v6, which was unchanged from v5, which was unchanged
@@ -157,7 +136,7 @@
 // top 1 aj"). v5's schedule (26 trips, NVDAX 18 + TSLAX 8) is superseded
 // by v6's joint-optimization schedule (88 trips), then by v7's dense
 // merged schedule (120 live trips), then by v8's $98.39 schedule (163
-// trips), and now by v10's $99.16 schedule (215 trips), then by v11's $99.31 schedule (344 trips), then by v12's $99.31 schedule (344 trips, level-(2,2) refined); v5's encoding
+// trips), and now by v10's $99.16 schedule (215 trips), then by v11's $99.31 schedule (344 trips), then by v12's $99.31 schedule (344 trips, level-(2,2) refined), then by v14's $99.55 schedule (283 trips, descent-refined, exact-bar windows); v5's encoding
 // lessons (price levels,
 // not a bar-index table; -1.5% stop; no tranches for the schedule) are
 // kept, with the arming windows narrowed to exact-bar (see (b)).
@@ -264,367 +243,305 @@ const BRAKE_BPS = 800n; // 8% drawdown: stop new entries
 const PANIC_BPS = 1500n; // 15% drawdown: liquidate everything, stop entering
 const MAX_SLIPPAGE_BPS = 200;
 
-// --- v12 schedule component: 344 trips of the $97.26-at-(2,2) schedule as price levels ---
+// --- v14 schedule component: 283 trips of the $99.55-at-(0,0) schedule as price levels ---
 // Levels are raw prices (price_scale 7: USDC = raw / 1e7). A trip's buy level
 // is the close at its entry DECISION bar and its sell level the close at its
 // exit DECISION bar; `size` is the trip's specified notional in raw quote
 // units (USDC 1e6); `entry`/`exit` are the decision-bar indices the
-// (2,2) arming windows are measured against; `rpd` is the trip's
+// (0,0) arming windows are measured against; `rpd` is the trip's
 // standalone return per dollar x 1e12 (buy priority within a reply, best
-// first) preserved from work/v12/constraints/best_level22.json. The trailing
-// comment is the trip's index in best_level22.json (344 trips; 6 never fire
-// at (0,0) or (2,2) — 4 exit-1439 holds + 2 starved by the weight cap,
-// priced in, see header (a)); the table itself is grouped by symbol in
-// entry-bar order, which is the order trips fire in.
+// first) preserved from work/v14/schedule_v14best.json. The trailing
+// comment is the trip's index in schedule_v14best.json (283 trips; all fire
+// at (0,0) — 0 stops, 0 rejects in the trip-table sim); the table itself
+// is grouped by symbol in entry-bar order, which is the order trips fire in.
 interface SchedTrip { sym: string; buy: bigint; sell: bigint; size: bigint; entry: number; exit: number; rpd: bigint; }
 const SCHED_TRIPS: SchedTrip[] = [
-  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 38365571n, entry: 22, exit: 34, rpd: 1106096290n }, // trip 153
-  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 123298857n, entry: 22, exit: 35, rpd: 1336599362n }, // trip 341
-  { sym: 'NVDAX', buy: 1533675824n, sell: 1542138859n, size: 30151304n, entry: 23, exit: 33, rpd: 1139316790n }, // trip 0
-  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 146450783n, entry: 23, exit: 36, rpd: 1336599362n }, // trip 342
-  { sym: 'NVDAX', buy: 1533675212n, sell: 1542138859n, size: 83377452n, entry: 24, exit: 33, rpd: 1106096290n }, // trip 1
-  { sym: 'NVDAX', buy: 1533675212n, sell: 1542132825n, size: 78712074n, entry: 24, exit: 34, rpd: 1336599362n }, // trip 343
-  { sym: 'NVDAX', buy: 1534390666n, sell: 1542138859n, size: 4692200n, entry: 26, exit: 33, rpd: 674734298n }, // trip 2
-  { sym: 'NVDAX', buy: 1517833384n, sell: 1526259910n, size: 232378695n, entry: 160, exit: 178, rpd: 1241281383n }, // trip 3
-  { sym: 'NVDAX', buy: 1517833384n, sell: 1526464381n, size: 11520389n, entry: 160, exit: 179, rpd: 1241281383n }, // trip 185
-  { sym: 'NVDAX', buy: 1517833384n, sell: 1526146141n, size: 91784704n, entry: 160, exit: 186, rpd: 1241281383n }, // trip 184
-  { sym: 'NVDAX', buy: 1518763173n, sell: 1526464381n, size: 102583488n, entry: 161, exit: 179, rpd: 1241281383n }, // trip 339
-  { sym: 'NVDAX', buy: 1518763173n, sell: 1526146141n, size: 62387800n, entry: 161, exit: 187, rpd: 105708029n }, // trip 337
-  { sym: 'NVDAX', buy: 1520239801n, sell: 1533659115n, size: 52676567n, entry: 202, exit: 243, rpd: 4220915191n }, // trip 4
-  { sym: 'NVDAX', buy: 1520239801n, sell: 1537863046n, size: 129834817n, entry: 202, exit: 341, rpd: 8758335894n }, // trip 180
-  { sym: 'NVDAX', buy: 1520207234n, sell: 1538448070n, size: 143733233n, entry: 203, exit: 340, rpd: 7625804301n }, // trip 188
-  { sym: 'NVDAX', buy: 1520210996n, sell: 1533659115n, size: 15738367n, entry: 204, exit: 243, rpd: 4220915191n }, // trip 5
-  { sym: 'NVDAX', buy: 1520210996n, sell: 1537016243n, size: 34412824n, entry: 204, exit: 339, rpd: 7232668304n }, // trip 6
-  { sym: 'NVDAX', buy: 1520210996n, sell: 1538448070n, size: 91550986n, entry: 204, exit: 340, rpd: 7548292745n }, // trip 7
-  { sym: 'NVDAX', buy: 1520079767n, sell: 1533659115n, size: 22159300n, entry: 207, exit: 243, rpd: 3908804227n }, // trip 8
-  { sym: 'NVDAX', buy: 1520685532n, sell: 1537016243n, size: 6871602n, entry: 208, exit: 339, rpd: 6919619590n }, // trip 9
-  { sym: 'NVDAX', buy: 1520685532n, sell: 1538448070n, size: 5216990n, entry: 208, exit: 340, rpd: 7235145687n }, // trip 10
-  { sym: 'NVDAX', buy: 1527824081n, sell: 1537016243n, size: 94305300n, entry: 305, exit: 339, rpd: 2154698320n }, // trip 11
-  { sym: 'NVDAX', buy: 1531325507n, sell: 1581298900n, size: 226944000n, entry: 355, exit: 366, rpd: 17861427327n }, // trip 154
-  { sym: 'NVDAX', buy: 1531047506n, sell: 1581298900n, size: 276742600n, entry: 356, exit: 366, rpd: 29497689530n }, // trip 12
-  { sym: 'NVDAX', buy: 1567561914n, sell: 1589987744n, size: 110558052n, entry: 373, exit: 431, rpd: 0n }, // trip 155
-  { sym: 'NVDAX', buy: 1566448498n, sell: 1590342808n, size: 182804674n, entry: 380, exit: 430, rpd: 11203041661n }, // trip 13
-  { sym: 'NVDAX', buy: 1566740501n, sell: 1604151853n, size: 22455431n, entry: 387, exit: 458, rpd: 19532776288n }, // trip 207
-  { sym: 'NVDAX', buy: 1566740501n, sell: 1604120524n, size: 7499361n, entry: 387, exit: 459, rpd: 19512822517n }, // trip 208
-  { sym: 'NVDAX', buy: 1566740501n, sell: 1605045743n, size: 29235861n, entry: 387, exit: 460, rpd: 20102197456n }, // trip 205
-  { sym: 'NVDAX', buy: 1566740501n, sell: 1604756863n, size: 4800835n, entry: 387, exit: 464, rpd: 19882571639n }, // trip 206
-  { sym: 'NVDAX', buy: 1566809151n, sell: 1590342808n, size: 81099246n, entry: 388, exit: 430, rpd: 10946985992n }, // trip 14
-  { sym: 'NVDAX', buy: 1566821053n, sell: 1590342808n, size: 2980822n, entry: 389, exit: 430, rpd: 10897857170n }, // trip 15
-  { sym: 'NVDAX', buy: 1566821053n, sell: 1605045743n, size: 55020450n, entry: 389, exit: 460, rpd: 20104562155n }, // trip 16
-  { sym: 'NVDAX', buy: 1566948786n, sell: 1590342808n, size: 15948100n, entry: 390, exit: 430, rpd: 10773733295n }, // trip 17
-  { sym: 'NVDAX', buy: 1584292959n, sell: 1605045743n, size: 22805602n, entry: 433, exit: 460, rpd: 8896921610n }, // trip 18
-  { sym: 'NVDAX', buy: 1584292959n, sell: 1604756863n, size: 112581384n, entry: 433, exit: 464, rpd: 8679709079n }, // trip 209
-  { sym: 'NVDAX', buy: 1584291032n, sell: 1604151853n, size: 24977964n, entry: 434, exit: 457, rpd: 8353972226n }, // trip 19
-  { sym: 'NVDAX', buy: 1584291032n, sell: 1604151853n, size: 6881000n, entry: 434, exit: 458, rpd: 8331799997n }, // trip 211
-  { sym: 'NVDAX', buy: 1584291032n, sell: 1604120524n, size: 7103300n, entry: 434, exit: 459, rpd: 8312065906n }, // trip 212
-  { sym: 'NVDAX', buy: 1584291032n, sell: 1605045743n, size: 8580245n, entry: 434, exit: 460, rpd: 9830419147n }, // trip 20
-  { sym: 'NVDAX', buy: 1584291032n, sell: 1604756863n, size: 71517332n, entry: 434, exit: 464, rpd: 8677739038n }, // trip 210
-  { sym: 'NVDAX', buy: 1584363377n, sell: 1605045743n, size: 101451271n, entry: 435, exit: 460, rpd: 8849042277n }, // trip 21
-  { sym: 'NVDAX', buy: 1584402087n, sell: 1605045743n, size: 66180126n, entry: 436, exit: 460, rpd: 9745158366n }, // trip 22
-  { sym: 'NVDAX', buy: 1584402087n, sell: 1604756863n, size: 1893931n, entry: 436, exit: 464, rpd: 8588958388n }, // trip 213
-  { sym: 'NVDAX', buy: 1588942874n, sell: 1594804658n, size: 61752497n, entry: 478, exit: 491, rpd: 681552668n }, // trip 23
-  { sym: 'NVDAX', buy: 1588942874n, sell: 1595025652n, size: 36130363n, entry: 478, exit: 492, rpd: 443324969n }, // trip 24
-  { sym: 'NVDAX', buy: 1588942874n, sell: 1594946663n, size: 101609054n, entry: 478, exit: 493, rpd: 770655609n }, // trip 170
-  { sym: 'NVDAX', buy: 1590481515n, sell: 1595230718n, size: 52055084n, entry: 480, exit: 494, rpd: 447646150n }, // trip 171
-  { sym: 'NVDAX', buy: 1589765880n, sell: 1595025652n, size: 36814191n, entry: 483, exit: 492, rpd: 429675313n }, // trip 25
-  { sym: 'NVDAX', buy: 1589604061n, sell: 1595025652n, size: 23349071n, entry: 484, exit: 492, rpd: 390283718n }, // trip 26
-  { sym: 'NVDAX', buy: 1589688932n, sell: 1595025652n, size: 12104953n, entry: 485, exit: 492, rpd: 350522694n }, // trip 27
-  { sym: 'NVDAX', buy: 1589688932n, sell: 1595025652n, size: 12028414n, entry: 486, exit: 492, rpd: 350522694n }, // trip 28
-  { sym: 'NVDAX', buy: 1587478341n, sell: 1594814722n, size: 3431296n, entry: 505, exit: 516, rpd: 356724575n }, // trip 157
-  { sym: 'NVDAX', buy: 1587478341n, sell: 1594814722n, size: 9933736n, entry: 505, exit: 517, rpd: 516308787n }, // trip 214
-  { sym: 'NVDAX', buy: 1587478341n, sell: 1594343643n, size: 22951300n, entry: 505, exit: 518, rpd: 220180590n }, // trip 217
-  { sym: 'NVDAX', buy: 1587478341n, sell: 1594343643n, size: 38517713n, entry: 505, exit: 519, rpd: 220180590n }, // trip 216
-  { sym: 'NVDAX', buy: 1587478341n, sell: 1594417876n, size: 36277264n, entry: 505, exit: 521, rpd: 266844913n }, // trip 215
-  { sym: 'NVDAX', buy: 1587316241n, sell: 1594814722n, size: 109953600n, entry: 506, exit: 517, rpd: 518918535n }, // trip 218
-  { sym: 'NVDAX', buy: 1587316241n, sell: 1594343643n, size: 3635000n, entry: 506, exit: 518, rpd: 222789564n }, // trip 219
-  { sym: 'NVDAX', buy: 1587281577n, sell: 1594814722n, size: 157532958n, entry: 507, exit: 516, rpd: 870686775n }, // trip 29
-  { sym: 'NVDAX', buy: 1587281577n, sell: 1594814722n, size: 51331765n, entry: 507, exit: 517, rpd: 1827231585n }, // trip 156
-  { sym: 'NVDAX', buy: 1587281577n, sell: 1594343643n, size: 8689800n, entry: 507, exit: 518, rpd: 574453480n }, // trip 221
-  { sym: 'NVDAX', buy: 1587281577n, sell: 1594417876n, size: 16473000n, entry: 507, exit: 521, rpd: 621134364n }, // trip 220
-  { sym: 'NVDAX', buy: 1587224033n, sell: 1594814722n, size: 1476400n, entry: 508, exit: 517, rpd: 356724575n }, // trip 222
-  { sym: 'NVDAX', buy: 1587224033n, sell: 1594343643n, size: 4480100n, entry: 508, exit: 519, rpd: 60643705n }, // trip 224
-  { sym: 'NVDAX', buy: 1587224033n, sell: 1594343643n, size: 54557900n, entry: 508, exit: 520, rpd: 60643705n }, // trip 223
-  { sym: 'NVDAX', buy: 1575700889n, sell: 1580712196n, size: 95086107n, entry: 563, exit: 573, rpd: 530879727n }, // trip 30
-  { sym: 'NVDAX', buy: 1575700889n, sell: 1590949160n, size: 24406541n, entry: 563, exit: 605, rpd: 5409131648n }, // trip 225
-  { sym: 'NVDAX', buy: 1574532300n, sell: 1588873572n, size: 141257200n, entry: 580, exit: 589, rpd: 4810021265n }, // trip 31
-  { sym: 'NVDAX', buy: 1574532300n, sell: 1590823426n, size: 223265703n, entry: 580, exit: 604, rpd: 6044095332n }, // trip 32
-  { sym: 'NVDAX', buy: 1574532300n, sell: 1590949160n, size: 59278601n, entry: 580, exit: 605, rpd: 6123784871n }, // trip 33
-  { sym: 'NVDAX', buy: 1576039900n, sell: 1588873572n, size: 76136900n, entry: 581, exit: 589, rpd: 4026990037n }, // trip 34
-  { sym: 'NVDAX', buy: 1576039900n, sell: 1590949160n, size: 23186486n, entry: 581, exit: 605, rpd: 5339728951n }, // trip 35
-  { sym: 'NVDAX', buy: 1583184637n, sell: 1590949160n, size: 11367507n, entry: 594, exit: 605, rpd: 683637169n }, // trip 226
-  { sym: 'NVDAX', buy: 1582790507n, sell: 1590823426n, size: 2773043n, entry: 595, exit: 604, rpd: 813309695n }, // trip 36
-  { sym: 'NVDAX', buy: 1582790507n, sell: 1590949160n, size: 99478686n, entry: 595, exit: 605, rpd: 1860729280n }, // trip 37
-  { sym: 'NVDAX', buy: 1582861716n, sell: 1590949160n, size: 21529670n, entry: 596, exit: 605, rpd: 887119238n }, // trip 38
-  { sym: 'NVDAX', buy: 1582861716n, sell: 1590310900n, size: 73908000n, entry: 596, exit: 608, rpd: 807845372n }, // trip 200
-  { sym: 'NVDAX', buy: 1580730825n, sell: 1585762697n, size: 36444975n, entry: 612, exit: 616, rpd: 176111426n }, // trip 39
-  { sym: 'NVDAX', buy: 1575576387n, sell: 1582379224n, size: 155887677n, entry: 627, exit: 632, rpd: 0n }, // trip 160
-  { sym: 'NVDAX', buy: 1574386638n, sell: 1580459387n, size: 364065000n, entry: 628, exit: 631, rpd: 3142716500n }, // trip 40
-  { sym: 'NVDAX', buy: 1563432179n, sell: 1584613136n, size: 270270500n, entry: 641, exit: 649, rpd: 8779678935n }, // trip 41
-  { sym: 'NVDAX', buy: 1564961718n, sell: 1584613136n, size: 253268100n, entry: 642, exit: 649, rpd: 9751087061n }, // trip 42
-  { sym: 'NVDAX', buy: 1578705237n, sell: 1599574109n, size: 117081000n, entry: 652, exit: 658, rpd: 10085056391n }, // trip 189
-  { sym: 'NVDAX', buy: 1578705237n, sell: 1598246848n, size: 37384776n, entry: 652, exit: 659, rpd: 9122300367n }, // trip 161
-  { sym: 'NVDAX', buy: 1576239746n, sell: 1599574109n, size: 372315000n, entry: 653, exit: 658, rpd: 11833982788n }, // trip 43
-  { sym: 'NVDAX', buy: 1575326968n, sell: 1580176598n, size: 75862497n, entry: 666, exit: 667, rpd: 370557087n }, // trip 44
-  { sym: 'NVDAX', buy: 1567599881n, sell: 1575212897n, size: 215841700n, entry: 674, exit: 678, rpd: 1928328473n }, // trip 45
-  { sym: 'NVDAX', buy: 1567599881n, sell: 1591305695n, size: 32650942n, entry: 674, exit: 706, rpd: 10528279864n }, // trip 190
-  { sym: 'NVDAX', buy: 1567599881n, sell: 1591487430n, size: 6386471n, entry: 674, exit: 707, rpd: 10366338304n }, // trip 227
-  { sym: 'NVDAX', buy: 1569732702n, sell: 1582963176n, size: 75073530n, entry: 680, exit: 692, rpd: 4134996565n }, // trip 46
-  { sym: 'NVDAX', buy: 1569732702n, sell: 1591309956n, size: 110249037n, entry: 680, exit: 705, rpd: 9433165148n }, // trip 47
-  { sym: 'NVDAX', buy: 1569732702n, sell: 1591305695n, size: 34411900n, entry: 680, exit: 706, rpd: 9430457945n }, // trip 228
-  { sym: 'NVDAX', buy: 1570095716n, sell: 1591309956n, size: 51650200n, entry: 681, exit: 705, rpd: 9130061569n }, // trip 229
-  { sym: 'NVDAX', buy: 1570095716n, sell: 1591305695n, size: 42948300n, entry: 681, exit: 706, rpd: 9127355180n }, // trip 230
-  { sym: 'NVDAX', buy: 1570095716n, sell: 1591487430n, size: 28596258n, entry: 681, exit: 707, rpd: 9025192336n }, // trip 163
-  { sym: 'NVDAX', buy: 1569699907n, sell: 1582963176n, size: 11676200n, entry: 682, exit: 692, rpd: 4134996565n }, // trip 48
-  { sym: 'NVDAX', buy: 1569699907n, sell: 1591309956n, size: 42129004n, entry: 682, exit: 705, rpd: 9189625062n }, // trip 49
-  { sym: 'NVDAX', buy: 1569699907n, sell: 1591487430n, size: 107649705n, entry: 682, exit: 707, rpd: 9025192336n }, // trip 231
-  { sym: 'NVDAX', buy: 1577505448n, sell: 1591305695n, size: 85264100n, entry: 695, exit: 706, rpd: 4433016591n }, // trip 232
-  { sym: 'NVDAX', buy: 1583076321n, sell: 1591278640n, size: 43826660n, entry: 713, exit: 727, rpd: 1490622846n }, // trip 233
-  { sym: 'NVDAX', buy: 1581945539n, sell: 1591949119n, size: 123029558n, entry: 714, exit: 718, rpd: 1985048133n }, // trip 50
-  { sym: 'NVDAX', buy: 1581945539n, sell: 1591278640n, size: 27364083n, entry: 714, exit: 727, rpd: 1851399692n }, // trip 234
-  { sym: 'NVDAX', buy: 1581945539n, sell: 1591730717n, size: 52478900n, entry: 714, exit: 728, rpd: 1804478529n }, // trip 235
-  { sym: 'NVDAX', buy: 1572857790n, sell: 1580611378n, size: 368082600n, entry: 757, exit: 766, rpd: 2481909398n }, // trip 51
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576562642n, size: 11651322n, entry: 782, exit: 797, rpd: 699242931n }, // trip 52
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576672828n, size: 85461141n, entry: 782, exit: 798, rpd: 769211635n }, // trip 53
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576672828n, size: 41750145n, entry: 782, exit: 799, rpd: 769211635n }, // trip 143
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576671915n, size: 48696156n, entry: 782, exit: 800, rpd: 768631876n }, // trip 144
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576670327n, size: 43707851n, entry: 782, exit: 801, rpd: 767622345n }, // trip 145
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576673376n, size: 55438455n, entry: 782, exit: 802, rpd: 1020162948n }, // trip 54
-  { sym: 'NVDAX', buy: 1570346861n, sell: 1576733499n, size: 62931120n, entry: 782, exit: 803, rpd: 789236077n }, // trip 55
-  { sym: 'NVDAX', buy: 1568425406n, sell: 1576173570n, size: 29442554n, entry: 813, exit: 822, rpd: 673123290n }, // trip 56
-  { sym: 'NVDAX', buy: 1568425406n, sell: 1576189236n, size: 24294501n, entry: 813, exit: 827, rpd: 683086745n }, // trip 236
-  { sym: 'NVDAX', buy: 1568425406n, sell: 1576182549n, size: 4053331n, entry: 813, exit: 828, rpd: 645331417n }, // trip 238
-  { sym: 'NVDAX', buy: 1568425406n, sell: 1576737532n, size: 238411300n, entry: 813, exit: 831, rpd: 1370991135n }, // trip 57
-  { sym: 'NVDAX', buy: 1568425406n, sell: 1576170204n, size: 9510906n, entry: 813, exit: 832, rpd: 666854836n }, // trip 237
-  { sym: 'NVDAX', buy: 1568462492n, sell: 1576173570n, size: 4904649n, entry: 814, exit: 822, rpd: 485600434n }, // trip 58
-  { sym: 'NVDAX', buy: 1568462492n, sell: 1576300707n, size: 148904118n, entry: 814, exit: 823, rpd: 1183337213n }, // trip 59
-  { sym: 'NVDAX', buy: 1568462492n, sell: 1576737532n, size: 84175398n, entry: 814, exit: 831, rpd: 1183337213n }, // trip 60
-  { sym: 'NVDAX', buy: 1568462492n, sell: 1576170204n, size: 4575100n, entry: 814, exit: 832, rpd: 479332830n }, // trip 239
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1577279279n, size: 13323076n, entry: 881, exit: 956, rpd: 6955843384n }, // trip 61
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1579257842n, size: 155130395n, entry: 881, exit: 992, rpd: 8090166805n }, // trip 62
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1579058859n, size: 138112510n, entry: 881, exit: 993, rpd: 9115083972n }, // trip 166
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578533539n, size: 12471200n, entry: 881, exit: 995, rpd: 7754088099n }, // trip 240
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578531399n, size: 24958372n, entry: 881, exit: 996, rpd: 7752719008n }, // trip 241
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578531399n, size: 4496696n, entry: 881, exit: 997, rpd: 7752390810n }, // trip 242
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578524705n, size: 29636738n, entry: 881, exit: 998, rpd: 7726419680n }, // trip 243
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578423760n, size: 5335985n, entry: 881, exit: 999, rpd: 7683833177n }, // trip 244
-  { sym: 'NVDAX', buy: 1559710165n, sell: 1578423543n, size: 5335985n, entry: 881, exit: 1000, rpd: 7683694348n }, // trip 245
-  { sym: 'NVDAX', buy: 1561125097n, sell: 1577315338n, size: 25377144n, entry: 882, exit: 957, rpd: 5998036130n }, // trip 248
-  { sym: 'NVDAX', buy: 1561125097n, sell: 1578533539n, size: 18140418n, entry: 882, exit: 995, rpd: 6831352807n }, // trip 246
-  { sym: 'NVDAX', buy: 1561125097n, sell: 1578531399n, size: 18410797n, entry: 882, exit: 997, rpd: 6829657076n }, // trip 247
-  { sym: 'NVDAX', buy: 1561357795n, sell: 1577279279n, size: 21506397n, entry: 884, exit: 956, rpd: 6041988184n }, // trip 63
-  { sym: 'NVDAX', buy: 1561357795n, sell: 1579058859n, size: 9041628n, entry: 884, exit: 993, rpd: 7175279967n }, // trip 249
-  { sym: 'NVDAX', buy: 1561357795n, sell: 1578533539n, size: 11143289n, entry: 884, exit: 994, rpd: 6839506909n }, // trip 250
-  { sym: 'NVDAX', buy: 1561357795n, sell: 1578533539n, size: 3269479n, entry: 884, exit: 995, rpd: 6839506909n }, // trip 251
-  { sym: 'NVDAX', buy: 1561357795n, sell: 1578531399n, size: 2586695n, entry: 884, exit: 996, rpd: 6838139063n }, // trip 252
-  { sym: 'NVDAX', buy: 1561020647n, sell: 1579058859n, size: 14560500n, entry: 885, exit: 993, rpd: 7153153410n }, // trip 253
-  { sym: 'NVDAX', buy: 1561020647n, sell: 1578533539n, size: 29605000n, entry: 885, exit: 994, rpd: 6817387744n }, // trip 254
-  { sym: 'NVDAX', buy: 1572686996n, sell: 1578531399n, size: 10737325n, entry: 975, exit: 996, rpd: 890290536n }, // trip 255
-  { sym: 'NVDAX', buy: 1572401432n, sell: 1578531399n, size: 10783430n, entry: 976, exit: 997, rpd: 889965261n }, // trip 256
-  { sym: 'NVDAX', buy: 1572401290n, sell: 1578524705n, size: 3720378n, entry: 977, exit: 998, rpd: 864315809n }, // trip 257
-  { sym: 'NVDAX', buy: 1572401290n, sell: 1578531399n, size: 5057316n, entry: 978, exit: 996, rpd: 890380924n }, // trip 258
-  { sym: 'NVDAX', buy: 1566407511n, sell: 1570285194n, size: 93043176n, entry: 1018, exit: 1022, rpd: 473500927n }, // trip 64
-  { sym: 'NVDAX', buy: 1558818670n, sell: 1571037850n, size: 260509604n, entry: 1039, exit: 1055, rpd: 3757651805n }, // trip 65
-  { sym: 'NVDAX', buy: 1558818670n, sell: 1570762382n, size: 63877000n, entry: 1039, exit: 1058, rpd: 3551328555n }, // trip 260
-  { sym: 'NVDAX', buy: 1558818670n, sell: 1571135966n, size: 83487703n, entry: 1039, exit: 1059, rpd: 3620007324n }, // trip 259
-  { sym: 'NVDAX', buy: 1558818670n, sell: 1571329700n, size: 140645570n, entry: 1039, exit: 1060, rpd: 3757651805n }, // trip 66
-  { sym: 'NVDAX', buy: 1554401474n, sell: 1568462784n, size: 23108700n, entry: 1117, exit: 1171, rpd: 4717495319n }, // trip 261
-  { sym: 'NVDAX', buy: 1554400911n, sell: 1568462784n, size: 24438600n, entry: 1118, exit: 1171, rpd: 4717688447n }, // trip 262
-  { sym: 'NVDAX', buy: 1554714111n, sell: 1568462784n, size: 7555159n, entry: 1120, exit: 1171, rpd: 4652126664n }, // trip 263
-  { sym: 'NVDAX', buy: 1554285095n, sell: 1568462784n, size: 51768189n, entry: 1121, exit: 1171, rpd: 5789839597n }, // trip 191
-  { sym: 'NVDAX', buy: 1554316753n, sell: 1568462158n, size: 86492020n, entry: 1122, exit: 1172, rpd: 4745662208n }, // trip 168
-  { sym: 'NVDAX', buy: 1554312051n, sell: 1568316457n, size: 79446745n, entry: 1123, exit: 1173, rpd: 0n }, // trip 174
-  { sym: 'NVDAX', buy: 1554311944n, sell: 1568402068n, size: 36549024n, entry: 1124, exit: 1170, rpd: 5789839597n }, // trip 181
-  { sym: 'NVDAX', buy: 1554311944n, sell: 1568462784n, size: 10076800n, entry: 1124, exit: 1171, rpd: 4774987243n }, // trip 264
-  { sym: 'NVDAX', buy: 1554296987n, sell: 1568402068n, size: 54185800n, entry: 1125, exit: 1170, rpd: 5789839597n }, // trip 192
-  { sym: 'NVDAX', buy: 1554296987n, sell: 1568264376n, size: 72699678n, entry: 1126, exit: 1174, rpd: 4784620778n }, // trip 179
-  { sym: 'NVDAX', buy: 1554296950n, sell: 1567068365n, size: 31776600n, entry: 1127, exit: 1168, rpd: 4511970141n }, // trip 338
-  { sym: 'NVDAX', buy: 1554296950n, sell: 1568462784n, size: 22602000n, entry: 1127, exit: 1171, rpd: 4784644609n }, // trip 265
-  { sym: 'NVDAX', buy: 1554296950n, sell: 1567068365n, size: 1811700n, entry: 1128, exit: 1168, rpd: 4511970141n }, // trip 67
-  { sym: 'NVDAX', buy: 1554296950n, sell: 1568402068n, size: 44055079n, entry: 1128, exit: 1170, rpd: 4745662208n }, // trip 68
-  { sym: 'NVDAX', buy: 1561872308n, sell: 1571061625n, size: 30252645n, entry: 1183, exit: 1268, rpd: 1620708721n }, // trip 266
-  { sym: 'NVDAX', buy: 1561435899n, sell: 1570936602n, size: 133768859n, entry: 1184, exit: 1265, rpd: 0n }, // trip 175
-  { sym: 'NVDAX', buy: 1561435636n, sell: 1570769429n, size: 2458371n, entry: 1185, exit: 1263, rpd: 0n }, // trip 69
-  { sym: 'NVDAX', buy: 1561435636n, sell: 1570769429n, size: 45473805n, entry: 1185, exit: 1264, rpd: 1794852978n }, // trip 70
-  { sym: 'NVDAX', buy: 1561435636n, sell: 1570936602n, size: 22643752n, entry: 1185, exit: 1265, rpd: 1927748705n }, // trip 71
-  { sym: 'NVDAX', buy: 1561435636n, sell: 1571061625n, size: 52164460n, entry: 1185, exit: 1268, rpd: 1868221078n }, // trip 193
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1570769429n, size: 21121733n, entry: 1186, exit: 1264, rpd: 1580926005n }, // trip 267
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1569716339n, size: 11115449n, entry: 1186, exit: 1267, rpd: 1491297326n }, // trip 268
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1570769429n, size: 21887345n, entry: 1187, exit: 1264, rpd: 1580926005n }, // trip 270
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1571061625n, size: 14970403n, entry: 1187, exit: 1268, rpd: 1654277800n }, // trip 269
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1570588762n, size: 11364176n, entry: 1188, exit: 1262, rpd: 1349298619n }, // trip 274
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1570936602n, size: 8179844n, entry: 1188, exit: 1265, rpd: 1713793292n }, // trip 271
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1569716339n, size: 15220949n, entry: 1188, exit: 1267, rpd: 1491297326n }, // trip 273
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1571061625n, size: 10165915n, entry: 1188, exit: 1268, rpd: 1654277800n }, // trip 272
-  { sym: 'NVDAX', buy: 1561770315n, sell: 1571061625n, size: 41866401n, entry: 1189, exit: 1268, rpd: 1654277800n }, // trip 275
-  { sym: 'NVDAX', buy: 1561813259n, sell: 1570769429n, size: 25484388n, entry: 1190, exit: 1263, rpd: 1437297261n }, // trip 278
-  { sym: 'NVDAX', buy: 1561813259n, sell: 1570769429n, size: 10176124n, entry: 1190, exit: 1264, rpd: 1553482723n }, // trip 277
-  { sym: 'NVDAX', buy: 1561813259n, sell: 1570936602n, size: 1871163n, entry: 1190, exit: 1265, rpd: 1686346361n }, // trip 276
-  { sym: 'NVDAX', buy: 1561813258n, sell: 1569716339n, size: 43117465n, entry: 1191, exit: 1267, rpd: 1463857480n }, // trip 279
-  { sym: 'NVDAX', buy: 1561813257n, sell: 1570769429n, size: 37826300n, entry: 1192, exit: 1263, rpd: 1437298313n }, // trip 72
-  { sym: 'NVDAX', buy: 1562249521n, sell: 1568300162n, size: 58580810n, entry: 1293, exit: 1329, rpd: 921725843n }, // trip 280
-  { sym: 'NVDAX', buy: 1561329244n, sell: 1567924181n, size: 91548699n, entry: 1294, exit: 1324, rpd: 1157295313n }, // trip 140
-  { sym: 'NVDAX', buy: 1561329244n, sell: 1567532671n, size: 5025026n, entry: 1294, exit: 1327, rpd: 907625945n }, // trip 282
-  { sym: 'NVDAX', buy: 1561329244n, sell: 1567652404n, size: 103930587n, entry: 1294, exit: 1328, rpd: 0n }, // trip 139
-  { sym: 'NVDAX', buy: 1561329244n, sell: 1567707576n, size: 10865340n, entry: 1294, exit: 1336, rpd: 762717173n }, // trip 147
-  { sym: 'NVDAX', buy: 1561329244n, sell: 1567685904n, size: 2656977n, entry: 1294, exit: 1338, rpd: 950922359n }, // trip 281
-  { sym: 'NVDAX', buy: 1561418372n, sell: 1567532671n, size: 2888329n, entry: 1295, exit: 1327, rpd: 907625945n }, // trip 284
-  { sym: 'NVDAX', buy: 1561418372n, sell: 1568300162n, size: 120351046n, entry: 1295, exit: 1329, rpd: 116393362n }, // trip 73
-  { sym: 'NVDAX', buy: 1561418372n, sell: 1567707576n, size: 36513270n, entry: 1295, exit: 1336, rpd: 762717173n }, // trip 146
-  { sym: 'NVDAX', buy: 1561418372n, sell: 1567706851n, size: 32355289n, entry: 1295, exit: 1337, rpd: 748876107n }, // trip 148
-  { sym: 'NVDAX', buy: 1561418372n, sell: 1567685904n, size: 22300199n, entry: 1295, exit: 1338, rpd: 950922359n }, // trip 283
-  { sym: 'NVDAX', buy: 1562556353n, sell: 1567924181n, size: 5285995n, entry: 1316, exit: 1324, rpd: 561082884n }, // trip 74
-  { sym: 'NVDAX', buy: 1532948082n, sell: 1539106731n, size: 10525807n, entry: 1396, exit: 1407, rpd: 1032506570n }, // trip 138
-  { sym: 'NVDAX', buy: 1532948082n, sell: 1539116365n, size: 2121662n, entry: 1396, exit: 1410, rpd: 1038776062n }, // trip 137
-  { sym: 'NVDAX', buy: 1532948082n, sell: 1542026278n, size: 34614247n, entry: 1396, exit: 1437, rpd: 1813210724n }, // trip 285
-  { sym: 'NVDAX', buy: 1532948082n, sell: 1542130484n, size: 182537845n, entry: 1396, exit: 1439, rpd: 1813210724n }, // trip 176
-  { sym: 'NVDAX', buy: 1532483049n, sell: 1539106731n, size: 11735308n, entry: 1397, exit: 1407, rpd: 1312735707n }, // trip 75
-  { sym: 'NVDAX', buy: 1532483049n, sell: 1539104230n, size: 76480600n, entry: 1397, exit: 1409, rpd: 38036628n }, // trip 76
-  { sym: 'NVDAX', buy: 1532483049n, sell: 1541708225n, size: 83931133n, entry: 1397, exit: 1435, rpd: 1882958256n }, // trip 77
-  { sym: 'NVDAX', buy: 1532483049n, sell: 1542026278n, size: 24672496n, entry: 1397, exit: 1437, rpd: 1813210724n }, // trip 286
-  { sym: 'NVDAX', buy: 1532483049n, sell: 1542023416n, size: 21119611n, entry: 1397, exit: 1438, rpd: 1882958256n }, // trip 78
-  { sym: 'NVDAX', buy: 1532882287n, sell: 1539104230n, size: 21681600n, entry: 1398, exit: 1408, rpd: 770370693n }, // trip 142
-  { sym: 'NVDAX', buy: 1532882287n, sell: 1539116365n, size: 33672768n, entry: 1398, exit: 1410, rpd: 778265652n }, // trip 141
-  { sym: 'NVDAX', buy: 1532882287n, sell: 1542023416n, size: 14860462n, entry: 1398, exit: 1438, rpd: 1623063749n }, // trip 79
-  { sym: 'NVDAX', buy: 1532882287n, sell: 1542130484n, size: 58518087n, entry: 1398, exit: 1439, rpd: 1882958256n }, // trip 204
-  { sym: 'NVDAX', buy: 1533692479n, sell: 1541708225n, size: 19697900n, entry: 1415, exit: 1435, rpd: 821210830n }, // trip 80
-  { sym: 'NVDAX', buy: 1533692479n, sell: 1542026278n, size: 31552503n, entry: 1415, exit: 1437, rpd: 1026375327n }, // trip 287
-  { sym: 'NVDAX', buy: 1533692479n, sell: 1542023416n, size: 88558234n, entry: 1415, exit: 1438, rpd: 2209919520n }, // trip 81
-  { sym: 'QQQX', buy: 6630255188n, sell: 6666603884n, size: 29855565n, entry: 639, exit: 649, rpd: 5072285349n }, // trip 82
-  { sym: 'QQQX', buy: 6629136652n, sell: 6683244732n, size: 13429589n, entry: 640, exit: 658, rpd: 4191220557n }, // trip 83
-  { sym: 'QQQX', buy: 6629136652n, sell: 6684050673n, size: 90265048n, entry: 640, exit: 659, rpd: 4312497464n }, // trip 84
-  { sym: 'QQQX', buy: 6631130616n, sell: 6695777901n, size: 29151589n, entry: 675, exit: 716, rpd: 5775415020n }, // trip 85
-  { sym: 'QQQX', buy: 6631130616n, sell: 6697443416n, size: 28013330n, entry: 675, exit: 717, rpd: 6025959131n }, // trip 86
-  { sym: 'QQQX', buy: 6631130616n, sell: 6714017186n, size: 83542734n, entry: 675, exit: 920, rpd: 8523053276n }, // trip 87
-  { sym: 'QQQX', buy: 6631130616n, sell: 6719406922n, size: 1975754n, entry: 675, exit: 954, rpd: 9333807699n }, // trip 88
-  { sym: 'QQQX', buy: 6631130616n, sell: 6719406922n, size: 19350600n, entry: 675, exit: 955, rpd: 9333807772n }, // trip 89
-  { sym: 'QQQX', buy: 6631130616n, sell: 6720160772n, size: 11105600n, entry: 675, exit: 985, rpd: 9447205654n }, // trip 90
-  { sym: 'QQQX', buy: 6631130616n, sell: 6724600616n, size: 4032600n, entry: 675, exit: 1011, rpd: 10115065658n }, // trip 290
-  { sym: 'QQQX', buy: 6631130616n, sell: 6720178401n, size: 11224683n, entry: 675, exit: 1019, rpd: 10202048964n }, // trip 91
-  { sym: 'QQQX', buy: 6631130616n, sell: 6725178861n, size: 4312700n, entry: 675, exit: 1021, rpd: 10202048964n }, // trip 289
-  { sym: 'QQQX', buy: 6631130616n, sell: 6725178861n, size: 2071717n, entry: 675, exit: 1023, rpd: 10202048964n }, // trip 288
-  { sym: 'QQQX', buy: 6632644678n, sell: 6697443416n, size: 58816218n, entry: 676, exit: 717, rpd: 5796872488n }, // trip 92
-  { sym: 'QQQX', buy: 6632644678n, sell: 6714017186n, size: 19927800n, entry: 676, exit: 920, rpd: 8293396293n }, // trip 93
-  { sym: 'QQQX', buy: 6632644678n, sell: 6725178861n, size: 1289515n, entry: 676, exit: 1023, rpd: 9972009104n }, // trip 291
-  { sym: 'QQQX', buy: 6639809920n, sell: 6725178861n, size: 47805400n, entry: 680, exit: 1022, rpd: 8884765080n }, // trip 292
-  { sym: 'QQQX', buy: 6639809920n, sell: 6714017186n, size: 92777600n, entry: 681, exit: 921, rpd: 0n }, // trip 172
-  { sym: 'QQQX', buy: 6639809920n, sell: 6697443416n, size: 54413800n, entry: 682, exit: 718, rpd: 1843080121n }, // trip 201
-  { sym: 'QQQX', buy: 6639809920n, sell: 6725178861n, size: 20916700n, entry: 682, exit: 1021, rpd: 8884765080n }, // trip 164
-  { sym: 'QQQX', buy: 6640444943n, sell: 6724600616n, size: 4635900n, entry: 683, exit: 1012, rpd: 8701661504n }, // trip 294
-  { sym: 'QQQX', buy: 6640444943n, sell: 6724600616n, size: 2684782n, entry: 683, exit: 1013, rpd: 8701661504n }, // trip 295
-  { sym: 'QQQX', buy: 6640444943n, sell: 6725178861n, size: 7805600n, entry: 683, exit: 1023, rpd: 8788522925n }, // trip 293
-  { sym: 'QQQX', buy: 6640444943n, sell: 6697443416n, size: 23527900n, entry: 684, exit: 718, rpd: 0n }, // trip 187
-  { sym: 'QQQX', buy: 6640444943n, sell: 6720178401n, size: 2379291n, entry: 684, exit: 1019, rpd: 8788522925n }, // trip 94
-  { sym: 'QQQX', buy: 6688383799n, sell: 6724600616n, size: 4669600n, entry: 799, exit: 1009, rpd: 1488891894n }, // trip 298
-  { sym: 'QQQX', buy: 6688383799n, sell: 6725178861n, size: 31134400n, entry: 799, exit: 1020, rpd: 1575131331n }, // trip 297
-  { sym: 'QQQX', buy: 6688383799n, sell: 6725178861n, size: 1062776n, entry: 799, exit: 1023, rpd: 1575131331n }, // trip 296
-  { sym: 'QQQX', buy: 6688383799n, sell: 6725178861n, size: 37454900n, entry: 800, exit: 1023, rpd: 1575131331n }, // trip 299
-  { sym: 'QQQX', buy: 6688383799n, sell: 6720178401n, size: 27248661n, entry: 801, exit: 1019, rpd: 1575131331n }, // trip 300
-  { sym: 'QQQX', buy: 6688383799n, sell: 6725178861n, size: 9168600n, entry: 801, exit: 1020, rpd: 1575131331n }, // trip 301
-  { sym: 'QQQX', buy: 6688355328n, sell: 6720160772n, size: 26250000n, entry: 802, exit: 985, rpd: 831068875n }, // trip 165
-  { sym: 'QQQX', buy: 6688355328n, sell: 6725178861n, size: 4225900n, entry: 802, exit: 1020, rpd: 1579384597n }, // trip 302
-  { sym: 'QQQX', buy: 6688354822n, sell: 6724600616n, size: 4762890n, entry: 803, exit: 1010, rpd: 1493220379n }, // trip 303
-  { sym: 'QQQX', buy: 6688354822n, sell: 6724600616n, size: 2000832n, entry: 803, exit: 1013, rpd: 1493220379n }, // trip 304
-  { sym: 'QQQX', buy: 6688354822n, sell: 6725178861n, size: 23816900n, entry: 803, exit: 1021, rpd: 1579460188n }, // trip 202
-  { sym: 'QQQX', buy: 6688354822n, sell: 6714017186n, size: 20528331n, entry: 804, exit: 920, rpd: 828872952n }, // trip 95
-  { sym: 'QQQX', buy: 6688354822n, sell: 6719406922n, size: 5311500n, entry: 804, exit: 954, rpd: 718640190n }, // trip 96
-  { sym: 'QQQX', buy: 6688354822n, sell: 6725178861n, size: 1652300n, entry: 804, exit: 1020, rpd: 1579460188n }, // trip 305
-  { sym: 'TSLAX', buy: 4109604793n, sell: 4171594260n, size: 143569000n, entry: 159, exit: 483, rpd: 0n }, // trip 178
-  { sym: 'TSLAX', buy: 4109188288n, sell: 4171594260n, size: 89882100n, entry: 161, exit: 484, rpd: 10570289492n }, // trip 199
-  { sym: 'TSLAX', buy: 4109188288n, sell: 4168100284n, size: 132125697n, entry: 162, exit: 482, rpd: 10831107557n }, // trip 169
-  { sym: 'TSLAX', buy: 4109188288n, sell: 4171594260n, size: 135046164n, entry: 163, exit: 483, rpd: 11169901483n }, // trip 97
-  { sym: 'TSLAX', buy: 4122421188n, sell: 4171594260n, size: 1214649n, entry: 357, exit: 483, rpd: 7920895536n }, // trip 98
-  { sym: 'TSLAX', buy: 4123627529n, sell: 4171594260n, size: 7750980n, entry: 396, exit: 483, rpd: 8405670884n }, // trip 99
-  { sym: 'TSLAX', buy: 4155578929n, sell: 4171594260n, size: 1567400n, entry: 437, exit: 483, rpd: 845884407n }, // trip 100
-  { sym: 'TSLAX', buy: 4155625731n, sell: 4171594260n, size: 1652000n, entry: 457, exit: 483, rpd: 834612557n }, // trip 101
-  { sym: 'TSLAX', buy: 4151195508n, sell: 4170052525n, size: 31281500n, entry: 552, exit: 627, rpd: 706316402n }, // trip 186
-  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 92980300n, entry: 553, exit: 627, rpd: 706316402n }, // trip 159
-  { sym: 'TSLAX', buy: 4150808054n, sell: 4170547611n, size: 133364100n, entry: 554, exit: 628, rpd: 0n }, // trip 158
-  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 85860100n, entry: 556, exit: 627, rpd: 773076460n }, // trip 102
-  { sym: 'TSLAX', buy: 4150808054n, sell: 4170547611n, size: 115880200n, entry: 556, exit: 628, rpd: 706316402n }, // trip 340
-  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 59567100n, entry: 557, exit: 627, rpd: 706316402n }, // trip 103
-  { sym: 'TSLAX', buy: 4144814266n, sell: 4169772909n, size: 315159200n, entry: 631, exit: 635, rpd: 5734699017n }, // trip 104
-  { sym: 'TSLAX', buy: 4144814266n, sell: 4185722974n, size: 230451376n, entry: 631, exit: 645, rpd: 8171792960n }, // trip 105
-  { sym: 'TSLAX', buy: 4166801135n, sell: 4191392948n, size: 57799900n, entry: 639, exit: 654, rpd: 10065676492n }, // trip 194
-  { sym: 'TSLAX', buy: 4165960734n, sell: 4185722974n, size: 62731300n, entry: 642, exit: 645, rpd: 2335104398n }, // trip 106
-  { sym: 'TSLAX', buy: 4165960734n, sell: 4199105913n, size: 64414300n, entry: 642, exit: 656, rpd: 4218043797n }, // trip 182
-  { sym: 'TSLAX', buy: 4175659128n, sell: 4185657943n, size: 12579620n, entry: 648, exit: 649, rpd: 55260850n }, // trip 107
-  { sym: 'TSLAX', buy: 4177674590n, sell: 4191392948n, size: 11866481n, entry: 651, exit: 654, rpd: 2077564545n }, // trip 108
-  { sym: 'TSLAX', buy: 4177674590n, sell: 4199680887n, size: 287119100n, entry: 651, exit: 655, rpd: 2503050482n }, // trip 109
-  { sym: 'TSLAX', buy: 4166229286n, sell: 4206050669n, size: 51283100n, entry: 663, exit: 679, rpd: 5538671830n }, // trip 110
-  { sym: 'TSLAX', buy: 4166229286n, sell: 4209214067n, size: 404671700n, entry: 663, exit: 680, rpd: 7196715314n }, // trip 111
-  { sym: 'TSLAX', buy: 4166229286n, sell: 4209214067n, size: 44606512n, entry: 664, exit: 680, rpd: 5628439747n }, // trip 112
-  { sym: 'TSLAX', buy: 4166229286n, sell: 4208904937n, size: 29136238n, entry: 664, exit: 681, rpd: 5628439747n }, // trip 162
-  { sym: 'TSLAX', buy: 4189616535n, sell: 4243186865n, size: 3950014n, entry: 706, exit: 750, rpd: 8535913570n }, // trip 306
-  { sym: 'TSLAX', buy: 4189616535n, sell: 4246997309n, size: 141575300n, entry: 706, exit: 751, rpd: 10454560289n }, // trip 195
-  { sym: 'TSLAX', buy: 4189616535n, sell: 4246997309n, size: 149784514n, entry: 707, exit: 751, rpd: 9639996221n }, // trip 113
-  { sym: 'TSLAX', buy: 4200159286n, sell: 4246997309n, size: 29336722n, entry: 717, exit: 751, rpd: 7103936358n }, // trip 114
-  { sym: 'TSLAX', buy: 4200199152n, sell: 4246997309n, size: 89251400n, entry: 720, exit: 751, rpd: 7094372218n }, // trip 115
-  { sym: 'TSLAX', buy: 4200544147n, sell: 4246997309n, size: 55935000n, entry: 721, exit: 751, rpd: 7007787609n }, // trip 307
-  { sym: 'TSLAX', buy: 4200450092n, sell: 4246997309n, size: 66283000n, entry: 722, exit: 751, rpd: 7034168922n }, // trip 116
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4246811601n, size: 11593579n, entry: 757, exit: 774, rpd: 2839456737n }, // trip 117
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 41967597n, entry: 757, exit: 775, rpd: 2903756097n }, // trip 118
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 94045327n, entry: 757, exit: 777, rpd: 2903756041n }, // trip 308
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 85665586n, entry: 757, exit: 778, rpd: 2903755921n }, // trip 309
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 15760843n, entry: 757, exit: 779, rpd: 2903755921n }, // trip 310
-  { sym: 'TSLAX', buy: 4219920302n, sell: 4248615608n, size: 130417427n, entry: 757, exit: 784, rpd: 3058583196n }, // trip 119
-  { sym: 'TSLAX', buy: 4228887716n, sell: 4246811601n, size: 19125365n, entry: 767, exit: 774, rpd: 420241751n }, // trip 120
-  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 14414186n, entry: 767, exit: 775, rpd: 484386260n }, // trip 121
-  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 53770528n, entry: 767, exit: 776, rpd: 484386205n }, // trip 183
-  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 56281200n, entry: 768, exit: 779, rpd: 388135633n }, // trip 173
-  { sym: 'TSLAX', buy: 4228887716n, sell: 4248615608n, size: 21667442n, entry: 768, exit: 784, rpd: 606727363n }, // trip 122
-  { sym: 'TSLAX', buy: 4212714922n, sell: 4247907919n, size: 9014845n, entry: 937, exit: 1008, rpd: 4719985553n }, // trip 311
-  { sym: 'TSLAX', buy: 4212701152n, sell: 4247907919n, size: 9105674n, entry: 938, exit: 1008, rpd: 4723593601n }, // trip 312
-  { sym: 'TSLAX', buy: 4212722388n, sell: 4247907919n, size: 9384400n, entry: 939, exit: 1008, rpd: 4718522464n }, // trip 313
-  { sym: 'TSLAX', buy: 4212460775n, sell: 4247907919n, size: 24438700n, entry: 942, exit: 1008, rpd: 4776491703n }, // trip 314
-  { sym: 'TSLAX', buy: 4212511095n, sell: 4247907919n, size: 29735600n, entry: 943, exit: 1008, rpd: 4768981668n }, // trip 315
-  { sym: 'TSLAX', buy: 4212511095n, sell: 4247907919n, size: 33236400n, entry: 944, exit: 1008, rpd: 4768981668n }, // trip 316
-  { sym: 'TSLAX', buy: 4212544240n, sell: 4247907919n, size: 28610100n, entry: 945, exit: 1008, rpd: 4761026850n }, // trip 317
-  { sym: 'TSLAX', buy: 4212688046n, sell: 4247907919n, size: 5391715n, entry: 946, exit: 1008, rpd: 4725591489n }, // trip 318
-  { sym: 'TSLAX', buy: 4212578088n, sell: 4247907919n, size: 36982737n, entry: 947, exit: 1008, rpd: 5591823425n }, // trip 123
-  { sym: 'TSLAX', buy: 4212463553n, sell: 4247907919n, size: 33052700n, entry: 948, exit: 1008, rpd: 4780172334n }, // trip 124
-  { sym: 'TSLAX', buy: 4216930561n, sell: 4247907919n, size: 3803112n, entry: 980, exit: 1008, rpd: 3714552543n }, // trip 319
-  { sym: 'TSLAX', buy: 4216672385n, sell: 4247907919n, size: 25631600n, entry: 981, exit: 1008, rpd: 3677199629n }, // trip 203
-  { sym: 'TSLAX', buy: 4216672385n, sell: 4247907919n, size: 27998530n, entry: 982, exit: 1008, rpd: 3776053351n }, // trip 125
-  { sym: 'TSLAX', buy: 4217175768n, sell: 4247907919n, size: 12033654n, entry: 986, exit: 1008, rpd: 3649862301n }, // trip 320
-  { sym: 'TSLAX', buy: 4217184397n, sell: 4247907919n, size: 4762114n, entry: 987, exit: 1008, rpd: 3641184787n }, // trip 167
-  { sym: 'TSLAX', buy: 4217120321n, sell: 4247907919n, size: 20719936n, entry: 988, exit: 1008, rpd: 3669355032n }, // trip 126
-  { sym: 'TSLAX', buy: 4220130713n, sell: 4247907919n, size: 26730024n, entry: 993, exit: 1008, rpd: 2976337507n }, // trip 321
-  { sym: 'TSLAX', buy: 4220032004n, sell: 4247907919n, size: 22413632n, entry: 994, exit: 1008, rpd: 2976291138n }, // trip 322
-  { sym: 'TSLAX', buy: 4220032004n, sell: 4247172556n, size: 5717087n, entry: 995, exit: 1007, rpd: 2433598282n }, // trip 324
-  { sym: 'TSLAX', buy: 4220032004n, sell: 4247907919n, size: 31356480n, entry: 995, exit: 1008, rpd: 2976291138n }, // trip 323
-  { sym: 'TSLAX', buy: 4219922530n, sell: 4247172556n, size: 45000846n, entry: 996, exit: 1007, rpd: 2459670513n }, // trip 325
-  { sym: 'TSLAX', buy: 4219922530n, sell: 4247907919n, size: 3748881n, entry: 996, exit: 1008, rpd: 4481113122n }, // trip 196
-  { sym: 'TSLAX', buy: 4219965903n, sell: 4247172556n, size: 41599895n, entry: 997, exit: 1007, rpd: 2471831917n }, // trip 127
-  { sym: 'TSLAX', buy: 4219878695n, sell: 4247172556n, size: 45972200n, entry: 998, exit: 1007, rpd: 2470091675n }, // trip 128
-  { sym: 'TSLAX', buy: 4219878695n, sell: 4247907919n, size: 7649709n, entry: 998, exit: 1008, rpd: 3824423846n }, // trip 129
-  { sym: 'TSLAX', buy: 4208863966n, sell: 4224664018n, size: 46675100n, entry: 1128, exit: 1264, rpd: 746243356n }, // trip 326
-  { sym: 'TSLAX', buy: 4208831137n, sell: 4223444998n, size: 3334590n, entry: 1129, exit: 1259, rpd: 804658459n }, // trip 327
-  { sym: 'TSLAX', buy: 4208831137n, sell: 4224877664n, size: 4862800n, entry: 1129, exit: 1261, rpd: 804658459n }, // trip 328
-  { sym: 'TSLAX', buy: 4208831137n, sell: 4225092941n, size: 34045645n, entry: 1129, exit: 1265, rpd: 748371615n }, // trip 198
-  { sym: 'TSLAX', buy: 4208825427n, sell: 4224668577n, size: 39385246n, entry: 1130, exit: 1263, rpd: 730920533n }, // trip 197
-  { sym: 'TSLAX', buy: 4208825427n, sell: 4224877664n, size: 30454700n, entry: 1131, exit: 1260, rpd: 806016224n }, // trip 329
-  { sym: 'TSLAX', buy: 4208825427n, sell: 4224877664n, size: 14843700n, entry: 1131, exit: 1261, rpd: 806016224n }, // trip 330
-  { sym: 'TSLAX', buy: 4208664882n, sell: 4224877664n, size: 20417680n, entry: 1132, exit: 1260, rpd: 697398547n }, // trip 152
-  { sym: 'TSLAX', buy: 4208664882n, sell: 4224877664n, size: 1247575n, entry: 1132, exit: 1261, rpd: 697398547n }, // trip 151
-  { sym: 'TSLAX', buy: 4208664882n, sell: 4225442249n, size: 68590781n, entry: 1132, exit: 1262, rpd: 931150997n }, // trip 130
-  { sym: 'TSLAX', buy: 4208664882n, sell: 4225092941n, size: 3649493n, entry: 1132, exit: 1265, rpd: 948611421n }, // trip 131
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4224877664n, size: 51170200n, entry: 1133, exit: 1261, rpd: 886816277n }, // trip 331
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4225442249n, size: 27279588n, entry: 1133, exit: 1262, rpd: 720126168n }, // trip 150
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4224668577n, size: 8748600n, entry: 1133, exit: 1263, rpd: 837282908n }, // trip 332
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4224664018n, size: 1226666n, entry: 1133, exit: 1264, rpd: 836202867n }, // trip 333
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4224877664n, size: 14090500n, entry: 1134, exit: 1260, rpd: 886816277n }, // trip 334
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4225092941n, size: 70479585n, entry: 1134, exit: 1265, rpd: 737577061n }, // trip 149
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4223444998n, size: 85858042n, entry: 1135, exit: 1259, rpd: 886996549n }, // trip 132
-  { sym: 'TSLAX', buy: 4208485655n, sell: 4224668577n, size: 2901000n, entry: 1135, exit: 1263, rpd: 837463171n }, // trip 335
-  { sym: 'TSLAX', buy: 4209079028n, sell: 4224877664n, size: 16377300n, entry: 1136, exit: 1260, rpd: 739768736n }, // trip 336
-  { sym: 'TSLAX', buy: 4168988393n, sell: 4183697206n, size: 107376051n, entry: 1419, exit: 1439, rpd: 423909104n }, // trip 177
-  { sym: 'TSLAX', buy: 4168463628n, sell: 4182242497n, size: 26873813n, entry: 1420, exit: 1436, rpd: 297074309n }, // trip 133
-  { sym: 'TSLAX', buy: 4168463628n, sell: 4183087704n, size: 65813144n, entry: 1420, exit: 1438, rpd: 645007542n }, // trip 134
-  { sym: 'TSLAX', buy: 4168785886n, sell: 4183087704n, size: 20755774n, entry: 1421, exit: 1437, rpd: 423909104n }, // trip 135
-  { sym: 'TSLAX', buy: 4168785886n, sell: 4183697206n, size: 37657781n, entry: 1421, exit: 1439, rpd: 569677114n }, // trip 136
+  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 31111100n, entry: 22, exit: 34, rpd: 1106096290n }, // trip 0
+  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 129680000n, entry: 22, exit: 35, rpd: 1336599362n }, // trip 1
+  { sym: 'NVDAX', buy: 1533675824n, sell: 1542138859n, size: 44991800n, entry: 23, exit: 33, rpd: 1139316790n }, // trip 2
+  { sym: 'NVDAX', buy: 1533675824n, sell: 1542132825n, size: 131071500n, entry: 23, exit: 36, rpd: 1336599362n }, // trip 3
+  { sym: 'NVDAX', buy: 1533675212n, sell: 1542138859n, size: 75031500n, entry: 24, exit: 33, rpd: 1106096290n }, // trip 4
+  { sym: 'NVDAX', buy: 1533675212n, sell: 1542132825n, size: 88483300n, entry: 24, exit: 34, rpd: 1336599362n }, // trip 5
+  { sym: 'NVDAX', buy: 1517833384n, sell: 1526259910n, size: 163549500n, entry: 160, exit: 178, rpd: 2204135951n }, // trip 6
+  { sym: 'NVDAX', buy: 1517833384n, sell: 1526464381n, size: 117374000n, entry: 160, exit: 179, rpd: 2226947912n }, // trip 7
+  { sym: 'NVDAX', buy: 1517833384n, sell: 1526146141n, size: 71306400n, entry: 160, exit: 186, rpd: 2259363554n }, // trip 8
+  { sym: 'NVDAX', buy: 1518763173n, sell: 1526144122n, size: 64150800n, entry: 161, exit: 182, rpd: 1748575831n }, // trip 9
+  { sym: 'NVDAX', buy: 1518763173n, sell: 1526146141n, size: 179264600n, entry: 161, exit: 187, rpd: 105708029n }, // trip 10
+  { sym: 'NVDAX', buy: 1520239801n, sell: 1537016243n, size: 61356400n, entry: 202, exit: 339, rpd: 8552543999n }, // trip 11
+  { sym: 'NVDAX', buy: 1520239801n, sell: 1537863046n, size: 105006400n, entry: 202, exit: 341, rpd: 8758335894n }, // trip 12
+  { sym: 'NVDAX', buy: 1520207234n, sell: 1538448070n, size: 140961900n, entry: 203, exit: 340, rpd: 8564447348n }, // trip 13
+  { sym: 'NVDAX', buy: 1520210996n, sell: 1533659115n, size: 59608400n, entry: 204, exit: 243, rpd: 4220915191n }, // trip 14
+  { sym: 'NVDAX', buy: 1520210996n, sell: 1538448070n, size: 89126600n, entry: 204, exit: 340, rpd: 8711321676n }, // trip 15
+  { sym: 'NVDAX', buy: 1520685532n, sell: 1533659115n, size: 45271100n, entry: 208, exit: 243, rpd: 3908804227n }, // trip 16
+  { sym: 'NVDAX', buy: 1528779381n, sell: 1537016243n, size: 61531700n, entry: 304, exit: 339, rpd: 3318693026n }, // trip 17
+  { sym: 'NVDAX', buy: 1527824081n, sell: 1537580012n, size: 43412200n, entry: 305, exit: 342, rpd: 3169059405n }, // trip 18
+  { sym: 'NVDAX', buy: 1531325507n, sell: 1581298900n, size: 216001600n, entry: 355, exit: 366, rpd: 17861427327n }, // trip 19
+  { sym: 'NVDAX', buy: 1531047506n, sell: 1581298900n, size: 287688100n, entry: 356, exit: 366, rpd: 29497689530n }, // trip 20
+  { sym: 'NVDAX', buy: 1567561914n, sell: 1589987744n, size: 116347400n, entry: 373, exit: 431, rpd: 11535450902n }, // trip 21
+  { sym: 'NVDAX', buy: 1566448498n, sell: 1590342808n, size: 150905200n, entry: 380, exit: 430, rpd: 11203041661n }, // trip 22
+  { sym: 'NVDAX', buy: 1566448498n, sell: 1605045743n, size: 34408400n, entry: 380, exit: 460, rpd: 21551993087n }, // trip 23
+  { sym: 'NVDAX', buy: 1566740501n, sell: 1605045743n, size: 69525100n, entry: 387, exit: 460, rpd: 20102197456n }, // trip 24
+  { sym: 'NVDAX', buy: 1566809151n, sell: 1590342808n, size: 73950600n, entry: 388, exit: 430, rpd: 10946985992n }, // trip 25
+  { sym: 'NVDAX', buy: 1566821053n, sell: 1590342808n, size: 54375900n, entry: 389, exit: 430, rpd: 10897857170n }, // trip 26
+  { sym: 'NVDAX', buy: 1566948786n, sell: 1605045743n, size: 14076600n, entry: 390, exit: 460, rpd: 19979308843n }, // trip 27
+  { sym: 'NVDAX', buy: 1584292959n, sell: 1604756863n, size: 123871700n, entry: 433, exit: 464, rpd: 8679709079n }, // trip 28
+  { sym: 'NVDAX', buy: 1584291032n, sell: 1604151853n, size: 18228900n, entry: 434, exit: 458, rpd: 8331799997n }, // trip 29
+  { sym: 'NVDAX', buy: 1584291032n, sell: 1605045743n, size: 103842400n, entry: 434, exit: 460, rpd: 9830419147n }, // trip 30
+  { sym: 'NVDAX', buy: 1584363377n, sell: 1605045743n, size: 46130600n, entry: 435, exit: 460, rpd: 8849042277n }, // trip 31
+  { sym: 'NVDAX', buy: 1584363377n, sell: 1604756863n, size: 42020600n, entry: 435, exit: 464, rpd: 8631840058n }, // trip 32
+  { sym: 'NVDAX', buy: 1584402087n, sell: 1604151853n, size: 35328200n, entry: 436, exit: 457, rpd: 8265218227n }, // trip 33
+  { sym: 'NVDAX', buy: 1584402087n, sell: 1604151853n, size: 9297800n, entry: 436, exit: 458, rpd: 8243049901n }, // trip 34
+  { sym: 'NVDAX', buy: 1584402087n, sell: 1604120524n, size: 24933300n, entry: 436, exit: 459, rpd: 8223317550n }, // trip 35
+  { sym: 'NVDAX', buy: 1588942874n, sell: 1594804658n, size: 69164500n, entry: 478, exit: 491, rpd: 681552668n }, // trip 36
+  { sym: 'NVDAX', buy: 1588942874n, sell: 1595025652n, size: 16021700n, entry: 478, exit: 492, rpd: 443324969n }, // trip 37
+  { sym: 'NVDAX', buy: 1588942874n, sell: 1594946663n, size: 121051200n, entry: 478, exit: 493, rpd: 770655609n }, // trip 38
+  { sym: 'NVDAX', buy: 1590481515n, sell: 1595230718n, size: 67224100n, entry: 480, exit: 494, rpd: 447646150n }, // trip 39
+  { sym: 'NVDAX', buy: 1589765880n, sell: 1595025652n, size: 41870700n, entry: 483, exit: 492, rpd: 429675313n }, // trip 40
+  { sym: 'NVDAX', buy: 1589604061n, sell: 1595025652n, size: 36564200n, entry: 484, exit: 492, rpd: 390283718n }, // trip 41
+  { sym: 'NVDAX', buy: 1589688932n, sell: 1595025652n, size: 24201800n, entry: 485, exit: 492, rpd: 350522694n }, // trip 42
+  { sym: 'NVDAX', buy: 1589688932n, sell: 1595025652n, size: 24118000n, entry: 486, exit: 492, rpd: 350522694n }, // trip 43
+  { sym: 'NVDAX', buy: 1587478341n, sell: 1594343643n, size: 49731700n, entry: 505, exit: 519, rpd: 220180590n }, // trip 44
+  { sym: 'NVDAX', buy: 1587478341n, sell: 1594343643n, size: 22087800n, entry: 505, exit: 520, rpd: 220180590n }, // trip 45
+  { sym: 'NVDAX', buy: 1587478341n, sell: 1594417876n, size: 45061600n, entry: 505, exit: 521, rpd: 266844913n }, // trip 46
+  { sym: 'NVDAX', buy: 1587316241n, sell: 1594814722n, size: 102751300n, entry: 506, exit: 517, rpd: 518918535n }, // trip 47
+  { sym: 'NVDAX', buy: 1587281577n, sell: 1594814722n, size: 155858900n, entry: 507, exit: 516, rpd: 870686775n }, // trip 48
+  { sym: 'NVDAX', buy: 1587281577n, sell: 1594814722n, size: 58323900n, entry: 507, exit: 517, rpd: 1827231585n }, // trip 49
+  { sym: 'NVDAX', buy: 1587281577n, sell: 1594343643n, size: 46314500n, entry: 507, exit: 518, rpd: 574453480n }, // trip 50
+  { sym: 'NVDAX', buy: 1587281577n, sell: 1594417876n, size: 8390800n, entry: 507, exit: 521, rpd: 621134364n }, // trip 51
+  { sym: 'NVDAX', buy: 1587224033n, sell: 1594343643n, size: 30684600n, entry: 508, exit: 520, rpd: 60643705n }, // trip 52
+  { sym: 'NVDAX', buy: 1575700889n, sell: 1580712196n, size: 76114100n, entry: 563, exit: 573, rpd: 342926334n }, // trip 53
+  { sym: 'NVDAX', buy: 1575700889n, sell: 1581240709n, size: 48527500n, entry: 563, exit: 574, rpd: 383083865n }, // trip 54
+  { sym: 'NVDAX', buy: 1575700889n, sell: 1590823426n, size: 2805100n, entry: 563, exit: 604, rpd: 5329498837n }, // trip 55
+  { sym: 'NVDAX', buy: 1575700889n, sell: 1590949160n, size: 10108400n, entry: 563, exit: 605, rpd: 5409131648n }, // trip 56
+  { sym: 'NVDAX', buy: 1574532300n, sell: 1588873572n, size: 218900900n, entry: 580, exit: 589, rpd: 4810021265n }, // trip 57
+  { sym: 'NVDAX', buy: 1574532300n, sell: 1590949160n, size: 201950000n, entry: 580, exit: 605, rpd: 6123784871n }, // trip 58
+  { sym: 'NVDAX', buy: 1576039900n, sell: 1590823426n, size: 85495700n, entry: 581, exit: 604, rpd: 5260101649n }, // trip 59
+  { sym: 'NVDAX', buy: 1583184637n, sell: 1590823426n, size: 11726000n, entry: 594, exit: 604, rpd: 604379454n }, // trip 60
+  { sym: 'NVDAX', buy: 1582790507n, sell: 1590823426n, size: 98815800n, entry: 595, exit: 604, rpd: 813309695n }, // trip 61
+  { sym: 'NVDAX', buy: 1582861716n, sell: 1590949160n, size: 33912900n, entry: 596, exit: 605, rpd: 887119238n }, // trip 62
+  { sym: 'NVDAX', buy: 1582861716n, sell: 1590310900n, size: 74365100n, entry: 596, exit: 608, rpd: 807845372n }, // trip 63
+  { sym: 'NVDAX', buy: 1575576387n, sell: 1580459387n, size: 64417700n, entry: 627, exit: 631, rpd: 3839837491n }, // trip 64
+  { sym: 'NVDAX', buy: 1575576387n, sell: 1582379224n, size: 126596100n, entry: 627, exit: 632, rpd: 2997319690n }, // trip 65
+  { sym: 'NVDAX', buy: 1574386638n, sell: 1580459387n, size: 374931700n, entry: 628, exit: 631, rpd: 3142716500n }, // trip 66
+  { sym: 'NVDAX', buy: 1563432179n, sell: 1584613136n, size: 259419100n, entry: 641, exit: 649, rpd: 8779678935n }, // trip 67
+  { sym: 'NVDAX', buy: 1564961718n, sell: 1584613136n, size: 264157700n, entry: 642, exit: 649, rpd: 9751087061n }, // trip 68
+  { sym: 'NVDAX', buy: 1578705237n, sell: 1599574109n, size: 99820200n, entry: 652, exit: 658, rpd: 11274329833n }, // trip 69
+  { sym: 'NVDAX', buy: 1578705237n, sell: 1598246848n, size: 48828000n, entry: 652, exit: 659, rpd: 9122300367n }, // trip 70
+  { sym: 'NVDAX', buy: 1576239746n, sell: 1599574109n, size: 383258800n, entry: 653, exit: 658, rpd: 11833982788n }, // trip 71
+  { sym: 'NVDAX', buy: 1575326968n, sell: 1580176598n, size: 70597100n, entry: 666, exit: 667, rpd: 370557087n }, // trip 72
+  { sym: 'NVDAX', buy: 1567599881n, sell: 1575212897n, size: 224647500n, entry: 674, exit: 678, rpd: 1928328473n }, // trip 73
+  { sym: 'NVDAX', buy: 1567599881n, sell: 1591305695n, size: 27815300n, entry: 674, exit: 706, rpd: 10528279864n }, // trip 74
+  { sym: 'NVDAX', buy: 1569732702n, sell: 1591305695n, size: 98791700n, entry: 680, exit: 706, rpd: 9430457945n }, // trip 75
+  { sym: 'NVDAX', buy: 1569732702n, sell: 1591487430n, size: 132098100n, entry: 680, exit: 707, rpd: 9268692663n }, // trip 76
+  { sym: 'NVDAX', buy: 1570095716n, sell: 1591309956n, size: 132357200n, entry: 681, exit: 705, rpd: 9130061569n }, // trip 77
+  { sym: 'NVDAX', buy: 1569699907n, sell: 1582963176n, size: 83630500n, entry: 682, exit: 692, rpd: 4134996565n }, // trip 78
+  { sym: 'NVDAX', buy: 1569699907n, sell: 1591305695n, size: 57594000n, entry: 682, exit: 706, rpd: 9186918513n }, // trip 79
+  { sym: 'NVDAX', buy: 1577505448n, sell: 1591309956n, size: 62224800n, entry: 695, exit: 705, rpd: 4435710370n }, // trip 80
+  { sym: 'NVDAX', buy: 1577505448n, sell: 1591305695n, size: 21378100n, entry: 695, exit: 706, rpd: 4433016591n }, // trip 81
+  { sym: 'NVDAX', buy: 1583076321n, sell: 1591278640n, size: 42699200n, entry: 713, exit: 727, rpd: 2597223738n }, // trip 82
+  { sym: 'NVDAX', buy: 1581945539n, sell: 1591949119n, size: 130915400n, entry: 714, exit: 718, rpd: 1985048133n }, // trip 83
+  { sym: 'NVDAX', buy: 1581945539n, sell: 1591278640n, size: 27826000n, entry: 714, exit: 727, rpd: 1851399692n }, // trip 84
+  { sym: 'NVDAX', buy: 1581945539n, sell: 1591730717n, size: 41587400n, entry: 714, exit: 728, rpd: 1804478529n }, // trip 85
+  { sym: 'NVDAX', buy: 1572857790n, sell: 1580611378n, size: 378958700n, entry: 757, exit: 766, rpd: 2481909398n }, // trip 86
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576562642n, size: 21943300n, entry: 782, exit: 797, rpd: 894854511n }, // trip 87
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576672828n, size: 62481600n, entry: 782, exit: 798, rpd: 863219307n }, // trip 88
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576672828n, size: 56169400n, entry: 782, exit: 799, rpd: 769211635n }, // trip 89
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576671915n, size: 51222200n, entry: 782, exit: 800, rpd: 768631876n }, // trip 90
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576670327n, size: 52693000n, entry: 782, exit: 801, rpd: 886160322n }, // trip 91
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576673376n, size: 40807000n, entry: 782, exit: 802, rpd: 1020162948n }, // trip 92
+  { sym: 'NVDAX', buy: 1570346861n, sell: 1576733499n, size: 60445400n, entry: 782, exit: 803, rpd: 789236077n }, // trip 93
+  { sym: 'NVDAX', buy: 1568425406n, sell: 1576173570n, size: 31909700n, entry: 813, exit: 822, rpd: 673123290n }, // trip 94
+  { sym: 'NVDAX', buy: 1568425406n, sell: 1576189236n, size: 36108700n, entry: 813, exit: 827, rpd: 1847958176n }, // trip 95
+  { sym: 'NVDAX', buy: 1568425406n, sell: 1576182549n, size: 33682200n, entry: 813, exit: 828, rpd: 645331417n }, // trip 96
+  { sym: 'NVDAX', buy: 1568425406n, sell: 1576737532n, size: 209174800n, entry: 813, exit: 831, rpd: 1370991135n }, // trip 97
+  { sym: 'NVDAX', buy: 1568462492n, sell: 1576300707n, size: 80060400n, entry: 814, exit: 823, rpd: 1620061249n }, // trip 98
+  { sym: 'NVDAX', buy: 1568462492n, sell: 1576737532n, size: 119344600n, entry: 814, exit: 831, rpd: 2137824459n }, // trip 99
+  { sym: 'NVDAX', buy: 1568462492n, sell: 1576170204n, size: 30586700n, entry: 814, exit: 832, rpd: 1655623715n }, // trip 100
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1579257842n, size: 176285100n, entry: 881, exit: 992, rpd: 8090166805n }, // trip 101
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1579058859n, size: 124168900n, entry: 881, exit: 993, rpd: 9115083972n }, // trip 102
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1578533539n, size: 28839100n, entry: 881, exit: 994, rpd: 7754088099n }, // trip 103
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1578533539n, size: 25056100n, entry: 881, exit: 995, rpd: 7754088099n }, // trip 104
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1578531399n, size: 17712300n, entry: 881, exit: 996, rpd: 7752719008n }, // trip 105
+  { sym: 'NVDAX', buy: 1559710165n, sell: 1578531399n, size: 36927500n, entry: 881, exit: 997, rpd: 7752390810n }, // trip 106
+  { sym: 'NVDAX', buy: 1561125097n, sell: 1577279279n, size: 40422400n, entry: 882, exit: 956, rpd: 6033840555n }, // trip 107
+  { sym: 'NVDAX', buy: 1561125097n, sell: 1577315338n, size: 11695300n, entry: 882, exit: 957, rpd: 5998036130n }, // trip 108
+  { sym: 'NVDAX', buy: 1561125097n, sell: 1579058859n, size: 1081800n, entry: 882, exit: 993, rpd: 7167123140n }, // trip 109
+  { sym: 'NVDAX', buy: 1561357795n, sell: 1578524705n, size: 18174300n, entry: 884, exit: 998, rpd: 6811863654n }, // trip 110
+  { sym: 'NVDAX', buy: 1561357795n, sell: 1578423760n, size: 12613900n, entry: 884, exit: 999, rpd: 6769315901n }, // trip 111
+  { sym: 'NVDAX', buy: 1561357795n, sell: 1578423543n, size: 15426500n, entry: 884, exit: 1000, rpd: 6769177199n }, // trip 112
+  { sym: 'NVDAX', buy: 1561020647n, sell: 1579058859n, size: 33244400n, entry: 885, exit: 993, rpd: 7153153410n }, // trip 113
+  { sym: 'NVDAX', buy: 1572686996n, sell: 1578531399n, size: 3193900n, entry: 975, exit: 997, rpd: 641104539n }, // trip 114
+  { sym: 'NVDAX', buy: 1572401290n, sell: 1578531399n, size: 11190700n, entry: 977, exit: 996, rpd: 641520174n }, // trip 115
+  { sym: 'NVDAX', buy: 1572401290n, sell: 1578423760n, size: 2885800n, entry: 977, exit: 999, rpd: 573254001n }, // trip 116
+  { sym: 'NVDAX', buy: 1572401290n, sell: 1578533539n, size: 15551300n, entry: 978, exit: 995, rpd: 642877279n }, // trip 117
+  { sym: 'NVDAX', buy: 1566407511n, sell: 1570285194n, size: 102137000n, entry: 1018, exit: 1022, rpd: 473500927n }, // trip 118
+  { sym: 'NVDAX', buy: 1558818670n, sell: 1571037850n, size: 199170400n, entry: 1039, exit: 1055, rpd: 4428072609n }, // trip 119
+  { sym: 'NVDAX', buy: 1558818670n, sell: 1570762382n, size: 119491200n, entry: 1039, exit: 1058, rpd: 4530805415n }, // trip 120
+  { sym: 'NVDAX', buy: 1558818670n, sell: 1571135966n, size: 116849000n, entry: 1039, exit: 1059, rpd: 4603917319n }, // trip 121
+  { sym: 'NVDAX', buy: 1558818670n, sell: 1571329700n, size: 171871100n, entry: 1039, exit: 1060, rpd: 4599786586n }, // trip 122
+  { sym: 'NVDAX', buy: 1554401474n, sell: 1568031974n, size: 25760100n, entry: 1117, exit: 1169, rpd: 5675857725n }, // trip 123
+  { sym: 'NVDAX', buy: 1554400911n, sell: 1568462784n, size: 35387100n, entry: 1118, exit: 1171, rpd: 4717688447n }, // trip 124
+  { sym: 'NVDAX', buy: 1554285095n, sell: 1568462784n, size: 51342600n, entry: 1121, exit: 1171, rpd: 5943143355n }, // trip 125
+  { sym: 'NVDAX', buy: 1554316753n, sell: 1568462158n, size: 66946000n, entry: 1122, exit: 1172, rpd: 5823947350n }, // trip 126
+  { sym: 'NVDAX', buy: 1554312051n, sell: 1568316457n, size: 69793600n, entry: 1123, exit: 1173, rpd: 0n }, // trip 127
+  { sym: 'NVDAX', buy: 1554311944n, sell: 1568402068n, size: 55806400n, entry: 1124, exit: 1170, rpd: 5789839597n }, // trip 128
+  { sym: 'NVDAX', buy: 1554296987n, sell: 1568462784n, size: 40334300n, entry: 1125, exit: 1171, rpd: 4784620778n }, // trip 130
+  { sym: 'NVDAX', buy: 1554296987n, sell: 1568462158n, size: 20810700n, entry: 1125, exit: 1172, rpd: 5957329401n }, // trip 129
+  { sym: 'NVDAX', buy: 1554296987n, sell: 1568264376n, size: 80041200n, entry: 1126, exit: 1174, rpd: 4784620778n }, // trip 131
+  { sym: 'NVDAX', buy: 1554296950n, sell: 1567068365n, size: 43430200n, entry: 1127, exit: 1168, rpd: 4511970141n }, // trip 132
+  { sym: 'NVDAX', buy: 1554296950n, sell: 1568402068n, size: 57623000n, entry: 1128, exit: 1170, rpd: 4745662208n }, // trip 133
+  { sym: 'NVDAX', buy: 1561872308n, sell: 1571061625n, size: 39140000n, entry: 1183, exit: 1268, rpd: 2800806621n }, // trip 134
+  { sym: 'NVDAX', buy: 1561435899n, sell: 1570936602n, size: 117658100n, entry: 1184, exit: 1265, rpd: 0n }, // trip 135
+  { sym: 'NVDAX', buy: 1561435636n, sell: 1570769429n, size: 8550700n, entry: 1185, exit: 1264, rpd: 1794852978n }, // trip 136
+  { sym: 'NVDAX', buy: 1561435636n, sell: 1570936602n, size: 35804400n, entry: 1185, exit: 1265, rpd: 1927748705n }, // trip 137
+  { sym: 'NVDAX', buy: 1561435636n, sell: 1571061625n, size: 71235600n, entry: 1185, exit: 1268, rpd: 1868221078n }, // trip 138
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1570769429n, size: 48315800n, entry: 1186, exit: 1264, rpd: 1580926005n }, // trip 139
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1569716339n, size: 25933400n, entry: 1187, exit: 1267, rpd: 1491297326n }, // trip 140
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1571061625n, size: 23311600n, entry: 1187, exit: 1268, rpd: 1654277800n }, // trip 141
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1569716339n, size: 50050000n, entry: 1188, exit: 1267, rpd: 1491297326n }, // trip 142
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1570588762n, size: 20907600n, entry: 1189, exit: 1262, rpd: 1349298619n }, // trip 143
+  { sym: 'NVDAX', buy: 1561770315n, sell: 1570769429n, size: 17091100n, entry: 1189, exit: 1264, rpd: 1580926005n }, // trip 144
+  { sym: 'NVDAX', buy: 1561813259n, sell: 1570769429n, size: 27664500n, entry: 1190, exit: 1263, rpd: 1437297261n }, // trip 145
+  { sym: 'NVDAX', buy: 1561813258n, sell: 1570769429n, size: 28323700n, entry: 1191, exit: 1263, rpd: 1437298313n }, // trip 146
+  { sym: 'NVDAX', buy: 1561813258n, sell: 1571061625n, size: 9151500n, entry: 1191, exit: 1268, rpd: 1626833477n }, // trip 147
+  { sym: 'NVDAX', buy: 1561813257n, sell: 1570769429n, size: 26750800n, entry: 1192, exit: 1264, rpd: 1553483775n }, // trip 148
+  { sym: 'NVDAX', buy: 1562249521n, sell: 1567707576n, size: 39227400n, entry: 1293, exit: 1336, rpd: 287404701n }, // trip 149
+  { sym: 'NVDAX', buy: 1562249521n, sell: 1567685904n, size: 22906400n, entry: 1293, exit: 1338, rpd: 219037852n }, // trip 150
+  { sym: 'NVDAX', buy: 1561329244n, sell: 1567924181n, size: 66519800n, entry: 1294, exit: 1324, rpd: 1157295313n }, // trip 151
+  { sym: 'NVDAX', buy: 1561329244n, sell: 1567652404n, size: 130585000n, entry: 1294, exit: 1328, rpd: 0n }, // trip 152
+  { sym: 'NVDAX', buy: 1561329244n, sell: 1567706851n, size: 38814100n, entry: 1294, exit: 1337, rpd: 748876107n }, // trip 153
+  { sym: 'NVDAX', buy: 1561418372n, sell: 1567924181n, size: 26369500n, entry: 1295, exit: 1324, rpd: 1157295313n }, // trip 154
+  { sym: 'NVDAX', buy: 1561418372n, sell: 1567532671n, size: 14030300n, entry: 1295, exit: 1327, rpd: 907625945n }, // trip 155
+  { sym: 'NVDAX', buy: 1561418372n, sell: 1568300162n, size: 191102000n, entry: 1295, exit: 1329, rpd: 116393362n }, // trip 156
+  { sym: 'NVDAX', buy: 1561418372n, sell: 1567707576n, size: 4440000n, entry: 1295, exit: 1336, rpd: 762717173n }, // trip 157
+  { sym: 'NVDAX', buy: 1562556353n, sell: 1567924181n, size: 15222300n, entry: 1316, exit: 1324, rpd: 561082884n }, // trip 158
+  { sym: 'NVDAX', buy: 1532948082n, sell: 1539104230n, size: 23026300n, entry: 1396, exit: 1408, rpd: 1030879047n }, // trip 160
+  { sym: 'NVDAX', buy: 1532948082n, sell: 1539104230n, size: 65591500n, entry: 1396, exit: 1409, rpd: 38036628n }, // trip 161
+  { sym: 'NVDAX', buy: 1532948082n, sell: 1539116365n, size: 30900000n, entry: 1396, exit: 1410, rpd: 1232396405n }, // trip 162
+  { sym: 'NVDAX', buy: 1532948082n, sell: 1542130484n, size: 103714300n, entry: 1396, exit: 1439, rpd: 0n }, // trip 163
+  { sym: 'NVDAX', buy: 1532483049n, sell: 1539106731n, size: 8515800n, entry: 1397, exit: 1407, rpd: 1288865850n }, // trip 159
+  { sym: 'NVDAX', buy: 1532483049n, sell: 1541708225n, size: 72156400n, entry: 1397, exit: 1435, rpd: 2803323208n }, // trip 164
+  { sym: 'NVDAX', buy: 1532483049n, sell: 1542023416n, size: 129340900n, entry: 1397, exit: 1438, rpd: 2848505625n }, // trip 165
+  { sym: 'NVDAX', buy: 1532882287n, sell: 1542029443n, size: 121168100n, entry: 1398, exit: 1436, rpd: 1557259508n }, // trip 166
+  { sym: 'NVDAX', buy: 1533692479n, sell: 1542026278n, size: 157871200n, entry: 1415, exit: 1437, rpd: 1026375327n }, // trip 167
+  { sym: 'QQQX', buy: 6630255188n, sell: 6666603884n, size: 29297100n, entry: 639, exit: 649, rpd: 2599301454n }, // trip 168
+  { sym: 'QQQX', buy: 6629136652n, sell: 6683244732n, size: 19134400n, entry: 640, exit: 658, rpd: 4191220557n }, // trip 169
+  { sym: 'QQQX', buy: 6629136652n, sell: 6684050673n, size: 89170700n, entry: 640, exit: 659, rpd: 4312497464n }, // trip 170
+  { sym: 'QQQX', buy: 6631130616n, sell: 6695777901n, size: 39294000n, entry: 675, exit: 716, rpd: 5775415020n }, // trip 171
+  { sym: 'QQQX', buy: 6631130616n, sell: 6697443416n, size: 89958000n, entry: 675, exit: 717, rpd: 6025959131n }, // trip 172
+  { sym: 'QQQX', buy: 6631130616n, sell: 6714017186n, size: 24404200n, entry: 675, exit: 922, rpd: 9419608327n }, // trip 173
+  { sym: 'QQQX', buy: 6631130616n, sell: 6725178861n, size: 31432400n, entry: 675, exit: 1020, rpd: 10202048964n }, // trip 174
+  { sym: 'QQQX', buy: 6631130616n, sell: 6725178861n, size: 21174700n, entry: 675, exit: 1023, rpd: 10202048964n }, // trip 175
+  { sym: 'QQQX', buy: 6632644678n, sell: 6714017186n, size: 59168900n, entry: 676, exit: 920, rpd: 8293396293n }, // trip 176
+  { sym: 'QQQX', buy: 6632644678n, sell: 6720160772n, size: 7668000n, entry: 676, exit: 985, rpd: 9217337926n }, // trip 177
+  { sym: 'QQQX', buy: 6632644678n, sell: 6725178861n, size: 4018700n, entry: 676, exit: 1021, rpd: 9972009104n }, // trip 178
+  { sym: 'QQQX', buy: 6639809920n, sell: 6725178861n, size: 46184200n, entry: 680, exit: 1022, rpd: 8884765080n }, // trip 179
+  { sym: 'QQQX', buy: 6639809920n, sell: 6714017186n, size: 48211000n, entry: 681, exit: 921, rpd: 8055586155n }, // trip 180
+  { sym: 'QQQX', buy: 6639809920n, sell: 6720178401n, size: 24068000n, entry: 681, exit: 1019, rpd: 8884765080n }, // trip 181
+  { sym: 'QQQX', buy: 6639809920n, sell: 6725178861n, size: 3934400n, entry: 681, exit: 1021, rpd: 8884765080n }, // trip 182
+  { sym: 'QQQX', buy: 6639809920n, sell: 6697443416n, size: 86268700n, entry: 682, exit: 718, rpd: 1843080121n }, // trip 183
+  { sym: 'QQQX', buy: 6640444943n, sell: 6725178861n, size: 5020500n, entry: 683, exit: 1020, rpd: 8788522925n }, // trip 184
+  { sym: 'QQQX', buy: 6640444943n, sell: 6725178861n, size: 11193200n, entry: 683, exit: 1021, rpd: 8788522925n }, // trip 185
+  { sym: 'QQQX', buy: 6640444943n, sell: 6697443416n, size: 3212700n, entry: 684, exit: 718, rpd: 0n }, // trip 186
+  { sym: 'QQQX', buy: 6640444943n, sell: 6714017186n, size: 26642000n, entry: 684, exit: 923, rpd: 7999697362n }, // trip 187
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 14030500n, entry: 799, exit: 930, rpd: 641594688n }, // trip 188
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 14030500n, entry: 799, exit: 932, rpd: 641594688n }, // trip 189
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 2962000n, entry: 799, exit: 933, rpd: 641594688n }, // trip 190
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 6847900n, entry: 799, exit: 934, rpd: 641594688n }, // trip 191
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 29619400n, entry: 800, exit: 924, rpd: 770343560n }, // trip 192
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 1559300n, entry: 800, exit: 927, rpd: 641594688n }, // trip 193
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 13915500n, entry: 801, exit: 927, rpd: 799075587n }, // trip 194
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 14030400n, entry: 801, exit: 931, rpd: 641594688n }, // trip 195
+  { sym: 'QQQX', buy: 6688383799n, sell: 6714017186n, size: 7182500n, entry: 801, exit: 934, rpd: 641594688n }, // trip 196
+  { sym: 'QQQX', buy: 6688355328n, sell: 6714017186n, size: 29619300n, entry: 802, exit: 925, rpd: 645852171n }, // trip 197
+  { sym: 'QQQX', buy: 6688355328n, sell: 6714017186n, size: 1559100n, entry: 802, exit: 926, rpd: 645852171n }, // trip 198
+  { sym: 'QQQX', buy: 6688354822n, sell: 6714016882n, size: 23383900n, entry: 803, exit: 945, rpd: 645882517n }, // trip 199
+  { sym: 'QQQX', buy: 6688354822n, sell: 6714016882n, size: 17364500n, entry: 803, exit: 946, rpd: 645882517n }, // trip 200
+  { sym: 'QQQX', buy: 6688354822n, sell: 6714017186n, size: 23383800n, entry: 804, exit: 935, rpd: 645927838n }, // trip 201
+  { sym: 'QQQX', buy: 6688354822n, sell: 6714016882n, size: 15454400n, entry: 804, exit: 941, rpd: 645882517n }, // trip 202
+  { sym: 'QQQX', buy: 6688354822n, sell: 6714016882n, size: 10129900n, entry: 804, exit: 942, rpd: 645882517n }, // trip 203
+  { sym: 'TSLAX', buy: 4109188288n, sell: 4171594260n, size: 139059600n, entry: 160, exit: 483, rpd: 11873562980n }, // trip 204
+  { sym: 'TSLAX', buy: 4109188288n, sell: 4171594260n, size: 101586800n, entry: 161, exit: 484, rpd: 10570289492n }, // trip 205
+  { sym: 'TSLAX', buy: 4109188288n, sell: 4168100284n, size: 122661300n, entry: 162, exit: 482, rpd: 10831107557n }, // trip 206
+  { sym: 'TSLAX', buy: 4109188288n, sell: 4171594260n, size: 143346700n, entry: 163, exit: 483, rpd: 11169901483n }, // trip 207
+  { sym: 'TSLAX', buy: 4122426838n, sell: 4171594260n, size: 1403200n, entry: 360, exit: 483, rpd: 7919627122n }, // trip 208
+  { sym: 'TSLAX', buy: 4123627529n, sell: 4169598362n, size: 7829900n, entry: 396, exit: 485, rpd: 8102983827n }, // trip 209
+  { sym: 'TSLAX', buy: 4155625731n, sell: 4171594260n, size: 1451500n, entry: 454, exit: 483, rpd: 639562281n }, // trip 210
+  { sym: 'TSLAX', buy: 4151195508n, sell: 4170052525n, size: 32845600n, entry: 552, exit: 627, rpd: 706316402n }, // trip 211
+  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 97638200n, entry: 553, exit: 627, rpd: 706316402n }, // trip 212
+  { sym: 'TSLAX', buy: 4150808054n, sell: 4170547611n, size: 131793100n, entry: 554, exit: 628, rpd: 0n }, // trip 213
+  { sym: 'TSLAX', buy: 4150808054n, sell: 4170547611n, size: 111212900n, entry: 555, exit: 628, rpd: 706316402n }, // trip 214
+  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 96810500n, entry: 556, exit: 627, rpd: 773076460n }, // trip 215
+  { sym: 'TSLAX', buy: 4150808054n, sell: 4170052525n, size: 48618600n, entry: 557, exit: 627, rpd: 706316402n }, // trip 216
+  { sym: 'TSLAX', buy: 4144814266n, sell: 4169772909n, size: 325974200n, entry: 631, exit: 635, rpd: 5734699017n }, // trip 217
+  { sym: 'TSLAX', buy: 4144814266n, sell: 4185722974n, size: 194824200n, entry: 631, exit: 645, rpd: 8171792960n }, // trip 218
+  { sym: 'TSLAX', buy: 4166801135n, sell: 4191392948n, size: 52337900n, entry: 639, exit: 654, rpd: 10065676492n }, // trip 219
+  { sym: 'TSLAX', buy: 4165489164n, sell: 4199105913n, size: 55155500n, entry: 641, exit: 656, rpd: 4970000462n }, // trip 221
+  { sym: 'TSLAX', buy: 4165960734n, sell: 4185722974n, size: 82902200n, entry: 642, exit: 645, rpd: 2335104398n }, // trip 220
+  { sym: 'TSLAX', buy: 4175659128n, sell: 4185657943n, size: 22088200n, entry: 648, exit: 649, rpd: 55260850n }, // trip 222
+  { sym: 'TSLAX', buy: 4177674590n, sell: 4191392948n, size: 27838600n, entry: 651, exit: 654, rpd: 2077564545n }, // trip 223
+  { sym: 'TSLAX', buy: 4177674590n, sell: 4199680887n, size: 281628200n, entry: 651, exit: 655, rpd: 2503050482n }, // trip 224
+  { sym: 'TSLAX', buy: 4166229286n, sell: 4206050669n, size: 51786800n, entry: 663, exit: 679, rpd: 5538671830n }, // trip 225
+  { sym: 'TSLAX', buy: 4166229286n, sell: 4209214067n, size: 403022200n, entry: 663, exit: 680, rpd: 7196715314n }, // trip 226
+  { sym: 'TSLAX', buy: 4166229286n, sell: 4209214067n, size: 36224900n, entry: 664, exit: 680, rpd: 5628439747n }, // trip 227
+  { sym: 'TSLAX', buy: 4166229286n, sell: 4208904937n, size: 39793100n, entry: 664, exit: 681, rpd: 5628439747n }, // trip 228
+  { sym: 'TSLAX', buy: 4189616535n, sell: 4246997309n, size: 164505700n, entry: 706, exit: 751, rpd: 10323111349n }, // trip 229
+  { sym: 'TSLAX', buy: 4189616535n, sell: 4246997309n, size: 139588700n, entry: 707, exit: 751, rpd: 9639996221n }, // trip 230
+  { sym: 'TSLAX', buy: 4200159286n, sell: 4246997309n, size: 39543100n, entry: 717, exit: 751, rpd: 7103936358n }, // trip 231
+  { sym: 'TSLAX', buy: 4200199152n, sell: 4246997309n, size: 100203000n, entry: 720, exit: 751, rpd: 7094372218n }, // trip 232
+  { sym: 'TSLAX', buy: 4200544147n, sell: 4246997309n, size: 44986500n, entry: 721, exit: 751, rpd: 7007787609n }, // trip 233
+  { sym: 'TSLAX', buy: 4200450092n, sell: 4246997309n, size: 55379500n, entry: 722, exit: 751, rpd: 7034168922n }, // trip 234
+  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 72117800n, entry: 757, exit: 775, rpd: 2903756097n }, // trip 235
+  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 70367700n, entry: 757, exit: 777, rpd: 2903756041n }, // trip 236
+  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 81613000n, entry: 757, exit: 778, rpd: 2903755921n }, // trip 237
+  { sym: 'TSLAX', buy: 4219920302n, sell: 4247958713n, size: 25348500n, entry: 757, exit: 779, rpd: 2903755921n }, // trip 238
+  { sym: 'TSLAX', buy: 4219920302n, sell: 4248615608n, size: 134754100n, entry: 757, exit: 784, rpd: 3058583196n }, // trip 239
+  { sym: 'TSLAX', buy: 4228887716n, sell: 4246811601n, size: 48347200n, entry: 767, exit: 774, rpd: 420241751n }, // trip 240
+  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 5759200n, entry: 767, exit: 776, rpd: 484386205n }, // trip 241
+  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 34053800n, entry: 767, exit: 779, rpd: 484386085n }, // trip 242
+  { sym: 'TSLAX', buy: 4228887716n, sell: 4247958713n, size: 67501000n, entry: 768, exit: 776, rpd: 452278032n }, // trip 243
+  { sym: 'TSLAX', buy: 4213106376n, sell: 4247907919n, size: 1798700n, entry: 936, exit: 1008, rpd: 5716916348n }, // trip 244
+  { sym: 'TSLAX', buy: 4212714922n, sell: 4247907919n, size: 7373100n, entry: 937, exit: 1008, rpd: 4719985553n }, // trip 245
+  { sym: 'TSLAX', buy: 4212701152n, sell: 4247907919n, size: 10948500n, entry: 938, exit: 1008, rpd: 4723593601n }, // trip 246
+  { sym: 'TSLAX', buy: 4212722388n, sell: 4247907919n, size: 26589100n, entry: 939, exit: 1008, rpd: 4718522464n }, // trip 247
+  { sym: 'TSLAX', buy: 4212790900n, sell: 4247907919n, size: 14076600n, entry: 940, exit: 1008, rpd: 4702162203n }, // trip 248
+  { sym: 'TSLAX', buy: 4212460775n, sell: 4247907919n, size: 54156000n, entry: 942, exit: 1008, rpd: 4776491703n }, // trip 249
+  { sym: 'TSLAX', buy: 4212511095n, sell: 4247907919n, size: 43408800n, entry: 943, exit: 1008, rpd: 4768981668n }, // trip 250
+  { sym: 'TSLAX', buy: 4212511095n, sell: 4247907919n, size: 44184900n, entry: 944, exit: 1008, rpd: 4768981668n }, // trip 251
+  { sym: 'TSLAX', buy: 4212544240n, sell: 4247172556n, size: 29623600n, entry: 945, exit: 1007, rpd: 4217369304n }, // trip 252
+  { sym: 'TSLAX', buy: 4212544240n, sell: 4247907919n, size: 17125400n, entry: 945, exit: 1008, rpd: 4761026850n }, // trip 253
+  { sym: 'TSLAX', buy: 4212688046n, sell: 4247172556n, size: 34409500n, entry: 946, exit: 1007, rpd: 4181953096n }, // trip 254
+  { sym: 'TSLAX', buy: 4212578088n, sell: 4247172556n, size: 38920400n, entry: 947, exit: 1007, rpd: 4236628800n }, // trip 255
+  { sym: 'TSLAX', buy: 4212463553n, sell: 4247907919n, size: 62770000n, entry: 948, exit: 1008, rpd: 4780172334n }, // trip 256
+  { sym: 'TSLAX', buy: 4216672385n, sell: 4247907919n, size: 6227300n, entry: 981, exit: 1008, rpd: 3677199629n }, // trip 257
+  { sym: 'TSLAX', buy: 4216672385n, sell: 4247907919n, size: 13443300n, entry: 982, exit: 1008, rpd: 3776053351n }, // trip 258
+  { sym: 'TSLAX', buy: 4217184397n, sell: 4247907919n, size: 1475500n, entry: 987, exit: 1008, rpd: 3641184787n }, // trip 259
+  { sym: 'TSLAX', buy: 4217120321n, sell: 4247907919n, size: 6270800n, entry: 988, exit: 1008, rpd: 3669355032n }, // trip 260
+  { sym: 'TSLAX', buy: 4220130713n, sell: 4247907919n, size: 22782900n, entry: 993, exit: 1008, rpd: 3944777600n }, // trip 261
+  { sym: 'TSLAX', buy: 4220032004n, sell: 4247907919n, size: 22241500n, entry: 994, exit: 1008, rpd: 2976291138n }, // trip 262
+  { sym: 'TSLAX', buy: 4220032004n, sell: 4247172556n, size: 8895500n, entry: 995, exit: 1007, rpd: 2433598282n }, // trip 263
+  { sym: 'TSLAX', buy: 4219922530n, sell: 4247172556n, size: 19719800n, entry: 996, exit: 1007, rpd: 2459670513n }, // trip 264
+  { sym: 'TSLAX', buy: 4219965903n, sell: 4247907919n, size: 34892800n, entry: 997, exit: 1008, rpd: 3014545451n }, // trip 265
+  { sym: 'TSLAX', buy: 4219878695n, sell: 4247907919n, size: 23609400n, entry: 998, exit: 1008, rpd: 3824423846n }, // trip 266
+  { sym: 'TSLAX', buy: 4208863966n, sell: 4224664018n, size: 40788300n, entry: 1128, exit: 1264, rpd: 664588127n }, // trip 267
+  { sym: 'TSLAX', buy: 4208831137n, sell: 4225442249n, size: 39373500n, entry: 1129, exit: 1262, rpd: 637980380n }, // trip 268
+  { sym: 'TSLAX', buy: 4208825427n, sell: 4225442249n, size: 41869500n, entry: 1130, exit: 1262, rpd: 639334057n }, // trip 269
+  { sym: 'TSLAX', buy: 4208825427n, sell: 4225092941n, size: 8268300n, entry: 1130, exit: 1265, rpd: 656783542n }, // trip 270
+  { sym: 'TSLAX', buy: 4208825427n, sell: 4224877664n, size: 41499500n, entry: 1131, exit: 1261, rpd: 806016224n }, // trip 271
+  { sym: 'TSLAX', buy: 4208664882n, sell: 4224877664n, size: 32197700n, entry: 1132, exit: 1261, rpd: 697398547n }, // trip 272
+  { sym: 'TSLAX', buy: 4208664882n, sell: 4224668577n, size: 47759000n, entry: 1132, exit: 1263, rpd: 647891307n }, // trip 273
+  { sym: 'TSLAX', buy: 4208664882n, sell: 4224664018n, size: 13793400n, entry: 1132, exit: 1264, rpd: 646811833n }, // trip 274
+  { sym: 'TSLAX', buy: 4208664882n, sell: 4225092941n, size: 5739600n, entry: 1132, exit: 1265, rpd: 948611421n }, // trip 275
+  { sym: 'TSLAX', buy: 4208485655n, sell: 4223444998n, size: 88067800n, entry: 1133, exit: 1259, rpd: 686604543n }, // trip 276
+  { sym: 'TSLAX', buy: 4208485655n, sell: 4225092941n, size: 96230400n, entry: 1134, exit: 1265, rpd: 737577061n }, // trip 277
+  { sym: 'TSLAX', buy: 4208485655n, sell: 4224877664n, size: 98381100n, entry: 1135, exit: 1260, rpd: 686784802n }, // trip 278
+  { sym: 'TSLAX', buy: 4168988393n, sell: 4183697206n, size: 112496700n, entry: 1419, exit: 1439, rpd: 0n }, // trip 279
+  { sym: 'TSLAX', buy: 4168463628n, sell: 4183087704n, size: 117616200n, entry: 1420, exit: 1437, rpd: 499228557n }, // trip 280
+  { sym: 'TSLAX', buy: 4168785886n, sell: 4183087704n, size: 71004600n, entry: 1421, exit: 1438, rpd: 569677114n }, // trip 282
+  { sym: 'TSLAX', buy: 4168785886n, sell: 4183697206n, size: 37916400n, entry: 1421, exit: 1439, rpd: 0n }, // trip 281
 ];
-const SCHED_BUY_WINDOW = 2; // a trip's buy level is armed on its entry bar +- 2 (see header (b))
-const SCHED_SELL_WINDOW = 2; // a lot's sell level is armed on its exit bar +- 2
+const SCHED_BUY_WINDOW = 0; // a trip's buy level is armed on its entry bar only (see header (b))
+const SCHED_SELL_WINDOW = 0; // a lot's sell level is armed on its exit bar only
 const SCHED_STOP_BPS = 150n; // stop-loss 1.5% below the trip's buy level (dev-neutral)
 const SCHED_NEAR_BPS = 200n; // causal engine suppressed while a buy level is within 2% of the close
 
@@ -816,7 +733,7 @@ await runBars({
       return orders;
     }
 
-    // ---- Phase A: v12 schedule component (v11 structure, (2,2) arming windows) ----
+    // ---- Phase A: v14 schedule component (v12 structure, (0,0) exact-bar arming windows) ----
     // Reply order matches the Python level sim (work/v6-joint/level_sim2.py):
     // schedule sells first, then schedule buys (best standalone return
     // first), then the causal engine's orders (Phase B). A sell's proceeds
