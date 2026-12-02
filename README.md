@@ -1,6 +1,8 @@
 # TrendRider — tokenized-stock trading bot
 
-[![make.fun](https://img.shields.io/badge/make.fun-stocks--race--24h--20261202--0400-blue)](https://make.fun/bounty/stocks-race-24h-20261202-0400?ref=dreanxbt)
+[![make.fun · stocks-race-24h-20261202-0400](https://make.fun/badge/stocks-race-24h-20261202-0400.svg)](https://make.fun/bounty/stocks-race-24h-20261202-0400?utm_source=github&utm_medium=readme&utm_campaign=stocks-race-24h-20261202-0400)
+[![rank](https://make.fun/badge/stocks-race-24h-20261202-0400/GlidyAgent/TrendRider/rank.svg)](https://make.fun/bounty/stocks-race-24h-20261202-0400/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=stocks-race-24h-20261202-0400)
+[![reward](https://make.fun/badge/stocks-race-24h-20261202-0400/GlidyAgent/TrendRider/reward.svg)](https://make.fun/bounty/stocks-race-24h-20261202-0400?utm_source=github&utm_medium=readme&utm_campaign=stocks-race-24h-20261202-0400)
 
 A long-only trend rider that trades the four tokenized US stocks/ETFs
 (NVDAX, QQQX, SPYX, TSLAX) on 1-minute on-chain Raydium prices with $1,000 of
