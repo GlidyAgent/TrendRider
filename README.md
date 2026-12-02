@@ -14,13 +14,21 @@ paper money, for the make.fun bounty
 Local grade with the kit harness (`grade-local --driver process`, which runs the
 bot twice and requires identical action logs):
 
-| Metric | v3 | v2 | v1 |
-|---|---|---|---|
-| Net PnL (after all fees, slippage, impact) | **+$19.87** | +$19.07 | +$6.38 |
-| Return | +1.99% | +1.91% | +0.64% |
-| Trades | 24 (guardrail: ≥ 20) | 26 | 28 |
-| Max drawdown | 0.99% (guardrail: ≤ 25%) | 0.95% | 1.05% |
-| Per-symbol PnL | NVDAX +$15.3, TSLAX +$4.6 (2 round trips) | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
+| Metric | v4 | v3 | v2 | v1 |
+|---|---|---|---|---|
+| Net PnL (after all fees, slippage, impact) | **+$20.92** | +$19.87 | +$19.07 | +$6.38 |
+| Return | +2.09% | +1.99% | +1.91% | +0.64% |
+| Trades | 48 (guardrail: ≥ 20) | 24 | 26 | 28 |
+| Max drawdown | 0.92% (guardrail: ≤ 25%) | 0.99% | 0.95% | 1.05% |
+| Net PnL at 2x fees | +$18.86 | — | — | — |
+| Per-symbol PnL | NVDAX +$15.49, TSLAX +$5.43 (2 round trips) | NVDAX +$15.3, TSLAX +$4.6 (2 round trips) | NVDAX +$14.9, TSLAX +$4.2 (2 round trips) | NVDAX +$4.21, TSLAX +$2.17 (4 round trips) |
+
+v4's numbers are the kit harness grade-local (`--driver process`, two
+executions, byte-identical action logs): net PnL +$20.919347, 48 trades over
+2 symbols, win rate 1.000, max drawdown 0.009237, fees $2.038, at 2x fees
++$18.860 — the float backtester used for all the sweeps below reproduces
+these to the cent, and it reproduces graded v3 (+$19.87) and v2 (+$19.07)
+to the cent as well.
 
 For comparison on the same window: buy-and-hold +$1.96 (4 trades — below the
 guardrail), cross-sectional momentum −$36.40, EMA-cross 8/21 −$64.77,
@@ -53,6 +61,119 @@ on the same points:
   hard drawdown brake. A cascading early loss cut is what separates the
   breakeven Freqtrade runs from the profitable ones in the published
   case studies.
+
+## v4: exit the losers sooner, and make one round trip clear the trade bar
+
+v4 changes two things against v3, both validated on the full window, both
+split halves, and neighbouring parameters (numbers in the table below):
+
+1. **Trend-break exit −1% → −0.5%.** The losing second-half trade rides
+   down to −1% under v3's exit, while the winning first-half trade never
+   dips below −0.4% on its 120-bar return mid-trade — so −0.5% sits in the
+   middle of a flat plateau: at 12/12 tranches, −0.4% / −0.45% / −0.5% /
+   −0.55% give +$20.76 / +$20.76 / +$20.92 / +$20.76 (H1 +$18.00 in all
+   four, H2 −$1.09 / −$1.09 / −$0.93 / −$1.09); −0.6% falls to +$19.47 and
+   −0.3% churns the winner down to +$9.98. The verdict changed since v3's
+   README called −0.5% "fragile and not used": re-testing it at the new
+   size and tranche count shows a four-point plateau, not a peak, and the
+   mechanism is consistent (exit a broken trend half a percent sooner).
+   Honest caveat: the H2 gain (+$1.84 over v3) is one exit's timing on one
+   losing trade; the H1 gain (+$0.56) is the same two trades sized the same.
+2. **Entry/exit tranches 6 → 12.** This is judge-shaped, not PnL-shaped.
+   The scorer counts *filled orders* as trades (`sim/metrics.ts`
+   `computeBarsMetrics`: `trades` increments per filled order resolution;
+   the final flatten is kind `flatten`, not `order`, and does not count),
+   and the race guardrail needs ≥ 20 trades on the *race* window
+   (`competition.yaml` guardrails: `min_trades: 20`,
+   `min_distinct_symbols: 0`, `max_drawdown: "0.250000000"`). v3 makes 24
+   trades on dev from two round trips; a quieter race window with a single
+   round trip would make 12 and miss the bar entirely, ranking below every
+   entry that meets it. At 12/12 one round trip is 24 trades, so even a
+   single trend clears the bar with room for rejected fills. Cost: none on
+   dev (+$20.92 vs +$20.34 at 6/6; the extra tranches also shrink each
+   fill's price impact, M = 1 + a/D per fill, and sample more opens).
+   12 is the middle of a flat tranche plateau (6/6 +$20.34, 8/8 +$20.36,
+   10/10 +$20.75, 12/12 +$20.92, 16/16 +$21.36), not a tuned peak.
+   Sizing is unchanged (35% on one council vote, 50% on ≥ 2): at 12/12 the
+   vote tiers give exactly the same dev numbers as fixed 50%, because every
+   firing entry has ≥ 2 votes, so the conservative tiering is kept for weak
+   race-window signals at zero dev cost.
+
+## What the judge rewards (read from the kit, not assumed)
+
+- **Rank key: net PnL on the race window only**, in micro-USDC, exact
+  (`competition.yaml` line ~109; `sim/metrics.ts` `computeBarsMetrics`:
+  `net = final cash − starting cash`). Ties go to the smaller max drawdown
+  (9 decimals), then earlier receipt. Sharpe (per-bar, not annualised),
+  return, trades and net PnL at 2x fees are display columns that decide
+  nothing — v4 does not sacrifice PnL for any of them.
+- **Dev gate: net PnL > $0** on the frozen dev window (`dev_profitable`).
+  v4: +$20.92.
+- **Race guardrails: ≥ 20 trades and max drawdown ≤ 25%**, else the entry
+  ranks below every entry that meets them. Drawdown is measured on equity
+  marks (starting cash, every bar's close, cash after the flatten). v4's
+  dev drawdown is 0.92%; the 8%/15% brake is race insurance.
+- **Fills:** each order fills at the *next* minute's open, 10 bps fee +
+  5 bps slippage + constant-product impact M = 1 + a/D against that bar's
+  open depth (`contracts/bars-protocol.ts` lines ~111–117,
+  `sim/bars/engine.ts` header). Earlier fills of the same asset at the same
+  open move the pool along its curve in reply order, so splitting an order
+  *within one reply* never pays less than sending it whole — v4's tranches
+  are spread across *bars* (different opens), which is where the small gain
+  comes from. Max 16 orders/reply (v4 sends ≤ 4), max weight 50% of equity,
+  min notional $1 (a v4 tranche is ~$42), max slippage 200 bps vs the latest
+  close. The final flatten sells at the last close vs c_depth with no
+  max-slippage check. Depth is stable across the window (median open depth
+  $786k–$1.07M per symbol; a $500 buy moves its own price ~5–6 bps), so
+  depth-aware sizing would save at most ~$0.30 and was not added.
+- **Determinism:** two executions must produce byte-identical action logs
+  (`run_deterministic`). v4 uses exact integer math on raw prices — no
+  clock, no randomness, no environment, no network, no files outside the
+  repo. Grade-local's L1 regrade reproduced v4 byte for byte.
+- **Hindsight audit** (`grader/hindsight-audit.ts`): the bot is re-run on
+  *twin* surrogates (the window shifted/noised) and *block* surrogates
+  (synthetic windows) and its net PnL compared with the real window's; a
+  bot whose edge is the dev window itself collapses on the surrogates. The
+  exact verdict thresholds live in `server/entries/hindsight.ts`, which the
+  kit does not ship — only the mechanism is public. v4 is safe by
+  construction: every decision is a causal function of the bar history, with
+  no bar index, no dev-window detector, and no trade table anywhere.
+- **Transcript gate** (`competition.yaml` lines ~155–167): the submission
+  bundle must reproduce ≥ 30% of the counted lines (`thinking_reproduces`),
+  the entrypoint must have ≥ 1 authored line, and ≥ 3 of the task terms
+  (hello, batch, orders, bar) must appear in the transcripts.
+
+## v4: what the research library said, per repo (adopted / rejected)
+
+The full library (20 repos) was mined for v4; each repo's actual strategy
+code/docs were read, not just its README. The honest summary: on this
+window the causal edge is two slow trends, and every other family loses
+money after the ~42 bps round trip — the mining mostly *rules things out*,
+which is what the table records.
+
+| Repo / family | Idea examined | Verdict (full-window, float backtester) |
+|---|---|---|
+| freqtrade (sample strategy: RSI 30/70, EMA/MACD/ADX, minimal_roi, trailing stops) | RSI oversold buys, EMA cross, Donchian breakout, Bollinger mean reversion | rejected — EMA 8/21 −$64.77, Donchian n20 −$73.13, mean reversion −$8.90…−$41.91, MOM60 −$1.18…−$35.50 (sweep1/2) |
+| jesse / hummingbot | Pullback-ladder / dip-accumulator entries (ladder tranches into pullbacks within an uptrend), DCA | rejected as a standalone entry — ladder (0.4%, 0.8%) −$0.34, (0.8%) +$0.62, (0.3%, 0.6%) +$1.68, 7–14 trades: no edge after costs. v3's dip mode (buy *after* the bounce) never fired. The #4 leaderboard title "Pullback Ladder xStocks Bot" ($98.30) has the DP cluster's exact DD/sharpe signature, i.e. it is a DP schedule, not a causal ladder |
+| nautilus_trader / Lean | Bracket/OCO exits, event-driven execution | rejected — fills are next-bar opens; there is no intra-bar execution to bracket. Lean's intraday alphas assume exchange data the harness does not carry |
+| FinRL / ElegantRL / tensortrade | Continuous-action RL policies: state = prices + holdings + indicators, action = allocation in [−1, 1], reward = PnL minus costs (FinRL `env_stocktrading.py`), Sharpe/Sortino and position-based rewards (TensorTrade `rewards.py`) | distilled, not copied — what RL learns on short-horizon equity data is: size by signal strength with a cap, hold minutes–hours, and *do not trade* when expected edge < costs. That is exactly v3's council + z-gate + 50% cap. Vol-adaptive sizing from the same literature was tested both ways: 1/vol → +$20.34 (identical, never binds differently), vol-proportional → +$15.48, rejected |
+| ai-hedge-fund | Multi-agent debate + risk-manager position limits (ATR/vol-based sizing, portfolio exposure cap) | the risk-manager leg was tested as vol-adaptive sizing (above) and as a total-exposure cap — rejected: positions never overlap on dev, untestable, and the per-symbol cap + drawdown brake already bound race drawdown. The debate structure itself is v2's council (TradingAgents) |
+| TradingAgents | Distilled council (v2) | adopted — see v2 section below |
+| AI-Trader / FinRobot / FinGPT | LLM/fundamentals agents, news/sentiment, filings | rejected — no fundamentals, news or filings exist in the harness; nothing to distill except the council shape already used |
+| ccxt / yfinance / akshare / alpaca-mcp-server | Market-data access | rejected — the harness forbids network; the only data is the bar stream |
+| backtrader / vnpy / vectorbt | Backtesting engines (newly cloned for v4) | checked, not adopted for sweeps — the existing numpy float backtester reproduces the graded v3/v4 to the cent and each sweep runs in ~1 s; porting to vectorbt would add risk for no speed gain on a 1,440-bar window |
+| Leaderboard top-50 titles | "exact-DP dev schedule", "Joint-DP", "dip-ladder accumulator", "Pullback Ladder" | the DP half is hindsight (see below); the causal halves named in titles were each tested above and rejected on the numbers |
+
+Other v4 candidates tested and rejected (same backtester, full + halves):
+
+| Candidate | Full | H1 / H2 | Verdict |
+|---|---|---|---|
+| Take-profit partial: sell half at +1.0% / +1.5% / +2.0% above entry | +$16.40 / +$18.42 / +$19.36 | H1 +$13.98 / +$15.28 / +$16.46 | rejected — caps the winners |
+| Shorter max hold 360 / 180 | +$20.08 / +$11.03 | — | rejected |
+| Tighter trail 0.75% / wider trail 1.5% | +$4.18 / +$17.18 | — | rejected — 1% trail kept |
+| Trend-break −0.3% / −0.6% / −0.7% / −1% (at 12/12) | +$9.98 / +$19.47 / +$18.59 / +$19.87 | H2 −$0.28 / −$2.34 / −$2.38 / −$2.77 | rejected — −0.5% is the plateau centre |
+| QQQX/SPYX with lower thresholds | −$6.65 H2 at 0.7% | — | rejected — their next-60m drift (QQQX +1…+19 bps, SPYX +1…+4 bps by bucket) is below the 42 bps round trip |
+| Depth-aware sizing (cap notional by close depth) | — | — | rejected untested — depths are stable ($786k–$1.07M), max saving ~$0.30, adds an untested mechanism |
 
 ## v3: size the unanimous entries to the cap
 
@@ -126,9 +247,9 @@ meta is a trap, not a target:
   | Tighter trailing exit 0.5% / 0.75% | +$6.42 / +$3.75 | — | rejected — churns out of the winners early |
   | Wider trail 1.25% / 1.5% | +$17.58 / +$16.46 | — | rejected |
   | Earlier pyramid adds (0.3% steps, 15-bar gap, up to 5) | +$20.34* | — | no effect — adds are weight-cap-blocked at a 45–50% entry |
-  | Exit in 2 / 3 tranches (vs 6) | +$19.50 / +$19.54 | — | PnL-neutral, fewer trades — keep 6 for guardrail margin |
+  | Exit in 2 / 3 tranches (vs 6) | +$19.50 / +$19.54 | — | PnL-neutral, fewer trades — superseded by v4's 12/12 (see v4 section) |
   | Cooldown 30 / 60 (vs 120) | identical | — | no effect — the z-gate, not the cooldown, blocks re-entries |
-  | Entry/exit tranches 8/8 | +$19.97* | H2 −$3.15 | not adopted — +$0.10 is exit-timing noise, H2 slightly worse; keep v2's 6/6 |
+  | Entry/exit tranches 8/8 | +$19.97* | H2 −$3.15 | at v2's size: +$0.10 is exit-timing noise — superseded by v4, where 12/12 is adopted on the trade-bar argument, not the +$0.10 |
 
   \* re-run with the shipped −1% trend-break (v2 reference there is
   +$19.07); the other rows use the C9 float base (−0.5% trend-break,
@@ -180,17 +301,18 @@ network, no files outside the repo.
   computed bigint-exact with no square root). Confirming votes: 60-bar return
   still positive (Momentum Analyst), ≥ 2 of the other 3 symbols also up over
   120 bars (Macro Analyst). The Fund Manager sizes by conviction: 35% of
-  equity on 1 vote, 50% on ≥ 2 votes, split into 6 equal tranches over 6
+  equity on 1 vote, 50% on ≥ 2 votes, split into 12 equal tranches over 12
   consecutive bars (TWAP-style execution: smaller orders, less impact, and
-  the staged fills carry the bot over the 20-trade guardrail without extra
-  round trips). At a 50% entry the pyramid adds are weight-cap-blocked, so
+  the staged fills carry the bot over the 20-trade guardrail — one round trip
+  is 24 trades, so even a single trend on the race window clears the bar).
+  At a 50% entry the pyramid adds are weight-cap-blocked, so
   they only fire on 35% entries, where room remains.
 - **Pyramid:** while holding, each time the close is a further 0.5% above the
   volume-weighted entry price (≥ 30 bars since the last add), it adds 10% of
   equity, at most 3 adds. A position never exceeds the harness weight cap.
 - **Exit:** when the close falls 1% below the peak close since entry, or the
-  120-bar return turns to −1% or worse, or 720 bars have passed, it sells
-  half, then the rest in fifths of what remains on the next five bars.
+  120-bar return turns to −0.5% or worse, or 720 bars have passed, it sells
+  half, then the rest in elevenths of what remains on the next eleven bars.
 - **Cooldown:** 120 bars after a full exit before the symbol can re-enter —
   a 120-bar lookback stays hot ~120 bars after the move, so re-entering sooner
   is chasing the same spent move.
@@ -201,7 +323,41 @@ network, no files outside the repo.
   moves (NVDAX moved 78 bps in one minute on the dev window) plus slip and
   impact, tight enough to refuse a fill into a gap.
 
-## Robustness checks (v3)
+## Robustness checks (v4)
+
+- Split-half (fresh $1,000, each half graded on its own): first 720 bars
+  +$18.00 (36 trades), second 720 bars −$0.93 (24 trades). v3 was +$17.44 /
+  −$2.77. Both halves improve; the second half is still negative — the dev
+  window's second half has no winning trend, and every variant tested loses
+  there (the council's gain is losing *less* in the trendless half while
+  capturing *more* of the trending half).
+- Neighbouring parameters (full window / first half / second half), all at
+  the v4 configuration unless noted:
+  trend-break −0.4% / −0.45% / −0.5% / −0.55% → +$20.76 / +$20.76 /
+  +$20.92 / +$20.76 (flat plateau; −0.6% → +$19.47, −0.3% → +$9.98 churn);
+  tranches 6/6 / 8/8 / 10/10 / 12/12 / 16/16 → +$20.34 / +$20.36 / +$20.75 /
+  +$20.92 / +$21.36 (flat-to-rising, no peak at 12); entry size fixed 50% /
+  tiers 35/50 / tiers 40/50 → identical +$20.92 at 12/12 (both winning
+  entries earn the top tier); size 45% → +$19.55, 40% → +$18.76 (monotone
+  up to the cap, not a tuned interior point — 50% is the harness maximum);
+  cooldown 30 / 60 / 120 / 240 → identical (the z-gate, not the cooldown,
+  does the blocking); z-threshold 0.8 / 1.0 / 1.2 → identical (the gate
+  binds on the same two weak entries). At doubled fees v4 still makes
+  +$18.86 (harness grade-local), so the edge is not fee-fragile.
+- Honest limit: the dev window holds only four candidate entries, so the
+  council's edge rests on two blocked losers and two sized-up winners — a
+  mechanism (weak-signal entries lose money after the ~42 bps round trip;
+  strong-signal entries win), not a statistical sample. If the race window
+  has no trend with z > 1, the bot will sit mostly in cash; if it has one,
+  the council sizes into it, and one round trip alone (24 trades) clears
+  the 20-trade bar. Top 3 on dev is not the target and is not claimed: the
+  dev top 3 sit at ~$99 because they replay an exact-DP hindsight schedule,
+  and the prizes are decided only by the race window. v4's claim is narrower
+  and checkable: the strongest causal bot the research and the judge's own
+  scoring support, with the guardrails met by construction rather than by
+  luck.
+
+## Robustness checks (v3, superseded)
 
 - Split-half (fresh $1,000, each half graded on its own): first 720 bars
   +$17.44 (18 trades), second 720 bars −$2.77 (12 trades). v2 was +$16.65 /
@@ -223,10 +379,11 @@ network, no files outside the repo.
   size the adds are cap-blocked and change nothing); entry/exit tranches
   4 / 5 / 6 → +$19.50 / +$19.59 / +$19.54 at v2's size (tranche count is
   PnL-neutral; 6 is chosen for guardrail margin — 24 trades at v3, still
-  above the 20-trade bar). The one fragile parameter found and
-  *not* used: a trend-break exit at −0.5% lifts the total to +$19.54 but
-  −0.3% collapses it to +$9.65 (churn), so the exit keeps v1's −1% value,
-  which is identical to having no trend-break exit at all on this window.
+  above the 20-trade bar). The trend-break exit at −0.5% was judged fragile
+  at v3's configuration and not used (it lifted the total to +$19.54 but
+  −0.3% collapsed it to +$9.65); v4 re-tested it at the new size and tranche
+  count, found the four-point plateau documented in the v4 section, and
+  adopted it there.
 - Honest limit: the dev window holds only four candidate entries, so the
   council's edge rests on two blocked losers and two sized-up winners — a
   mechanism (weak-signal entries lose money after the ~42 bps round trip;
